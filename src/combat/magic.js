@@ -1,0 +1,229 @@
+import * as THREE from 'three';
+import { getTerrainHeight } from '../world/terrain.js';
+import { SPELLS } from './viewmodel.js';
+
+export class MagicAndVFXSystem {
+  constructor(scene) {
+    this.scene = scene;
+    this.projectiles = [];
+    this.particles = [];
+    this.shockwaves = [];
+
+    this.particleGeo = new THREE.DodecahedronGeometry(0.11, 0);
+  }
+
+  spawnBurst(pos, colorHex, count = 14, speed = 7, life = 0.55, scale = 1.0) {
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(this.particleGeo, mat.clone());
+      m.position.copy(pos);
+      m.scale.setScalar((0.45 + Math.random() * 0.9) * scale);
+      const dir = new THREE.Vector3(
+        (Math.random() - 0.5) * 2,
+        (Math.random() - 0.2) * 1.8,
+        (Math.random() - 0.5) * 2
+      ).normalize().multiplyScalar(speed * (0.4 + Math.random() * 0.85));
+      this.scene.add(m);
+      this.particles.push({ mesh: m, vel: dir, life, maxLife: life, gravity: 9.5 });
+    }
+  }
+
+  spawnSpellProjectile(spellIndex, origin, direction, powerMult = 1.0, owner = 'player') {
+    const sp = SPELLS[spellIndex];
+    const count = sp.id === 'arcane' ? 3 : sp.id === 'frost' ? 2 : 1;
+
+    for (let i = 0; i < count; i++) {
+      const dir = direction.clone().normalize();
+      if (count > 1) {
+        const spread = (i - (count - 1) / 2) * 0.065;
+        dir.x += spread * (Math.random() * 0.4 + 0.8);
+        dir.y += (Math.random() - 0.5) * 0.03;
+        dir.z += spread * 0.4;
+        dir.normalize();
+      }
+
+      const grp = new THREE.Group();
+      grp.position.copy(origin);
+
+      const coreGeo = sp.id === 'frost'
+        ? new THREE.ConeGeometry(0.12, 0.72, 6)
+        : new THREE.IcosahedronGeometry(sp.id === 'fire' ? 0.24 : 0.16, 1);
+
+      const coreMat = new THREE.MeshBasicMaterial({ color: sp.color });
+      const core = new THREE.Mesh(coreGeo, coreMat);
+      if (sp.id === 'frost') core.rotation.x = Math.PI / 2;
+      grp.add(core);
+
+      const glow = new THREE.Mesh(
+        new THREE.SphereGeometry(sp.id === 'fire' ? 0.36 : 0.24, 8, 8),
+        new THREE.MeshBasicMaterial({ color: sp.emissive, transparent: true, opacity: 0.42 })
+      );
+      grp.add(glow);
+
+      const light = new THREE.PointLight(sp.color, sp.id === 'fire' ? 12 : 7, 15, 1.6);
+      grp.add(light);
+
+      grp.lookAt(origin.clone().add(dir));
+      this.scene.add(grp);
+
+      this.projectiles.push({
+        mesh: grp,
+        vel: dir.multiplyScalar(sp.speed),
+        spell: sp,
+        damage: sp.damage * powerMult,
+        owner,
+        life: 3.4,
+        trailAcc: 0,
+      });
+    }
+  }
+
+  spawnEnemyProjectile(origin, direction, colorHex = 0x56f0ff, damage = 14, speed = 28) {
+    const grp = new THREE.Group();
+    grp.position.copy(origin);
+    const core = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.26, 1),
+      new THREE.MeshBasicMaterial({ color: colorHex })
+    );
+    grp.add(core);
+    const light = new THREE.PointLight(colorHex, 8, 12, 1.7);
+    grp.add(light);
+    this.scene.add(grp);
+
+    this.projectiles.push({
+      mesh: grp,
+      vel: direction.clone().normalize().multiplyScalar(speed),
+      spell: { id: 'enemy', color: colorHex, aoe: 1.6 },
+      damage,
+      owner: 'enemy',
+      life: 4.0,
+      trailAcc: 0,
+    });
+  }
+
+  // Dragon Shout "FUS · VALAR" expanding telekinetic shockwave ring
+  spawnDragonShout(origin, forwardDir) {
+    for (let i = 0; i < 3; i++) {
+      const ringGeo = new THREE.TorusGeometry(0.75 + i * 0.45, 0.09, 8, 32);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: i === 0 ? 0xe0f8ff : 0x58c7ff,
+        transparent: true,
+        opacity: 0.88,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.copy(origin).addScaledVector(forwardDir, 1.4 + i * 0.8);
+      ring.lookAt(origin.clone().addScaledVector(forwardDir, 20));
+      this.scene.add(ring);
+
+      this.shockwaves.push({
+        mesh: ring,
+        vel: forwardDir.clone().normalize().multiplyScalar(28 + i * 5),
+        life: 0.62,
+        maxLife: 0.62,
+        growRate: 13 + i * 3,
+      });
+    }
+    this.spawnBurst(origin.clone().addScaledVector(forwardDir, 2.2), 0x8be4ff, 22, 14, 0.55, 1.2);
+  }
+
+  update(dt, enemies, playerPos, onHitEnemy, onHitPlayer, audio) {
+    // Update projectiles
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life -= dt;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.trailAcc += dt;
+
+      if (p.trailAcc > 0.032) {
+        p.trailAcc = 0;
+        const tMesh = new THREE.Mesh(
+          this.particleGeo,
+          new THREE.MeshBasicMaterial({ color: p.spell.color, transparent: true, opacity: 0.78 })
+        );
+        tMesh.position.copy(p.mesh.position);
+        tMesh.scale.setScalar(0.65);
+        this.scene.add(tMesh);
+        this.particles.push({
+          mesh: tMesh,
+          vel: new THREE.Vector3((Math.random() - 0.5) * 1.4, Math.random() * 1.2, (Math.random() - 0.5) * 1.4),
+          life: 0.25,
+          maxLife: 0.25,
+          gravity: 1.5,
+        });
+      }
+
+      let impacted = false;
+      const pos = p.mesh.position;
+
+      // Terrain collision
+      if (pos.y <= getTerrainHeight(pos.x, pos.z) + 0.15) {
+        impacted = true;
+      }
+
+      if (p.owner === 'player') {
+        for (const e of enemies) {
+          if (e.dead) continue;
+          const hitCenter = e.getHitCenter();
+          if (pos.distanceTo(hitCenter) < e.hitRadius + 0.45) {
+            impacted = true;
+            break;
+          }
+        }
+        if (impacted) {
+          this.spawnBurst(pos, p.spell.color, p.spell.id === 'fire' ? 22 : 14, 10, 0.55, 1.15);
+          if (audio) audio.playSpellImpact(p.spell.id, pos, playerPos);
+          // Apply direct + AoE damage to nearby enemies
+          for (const e of enemies) {
+            if (e.dead) continue;
+            const d = pos.distanceTo(e.getHitCenter());
+            if (d <= p.spell.aoe + e.hitRadius) {
+              const falloff = d < e.hitRadius + 0.8 ? 1.0 : 0.65;
+              onHitEnemy(e, p.damage * falloff, p.spell.id, p.vel.clone().normalize());
+            }
+          }
+        }
+      } else if (p.owner === 'enemy') {
+        if (pos.distanceTo(playerPos) < 1.25) {
+          impacted = true;
+          this.spawnBurst(pos, p.spell.color, 14, 8, 0.45, 1.0);
+          onHitPlayer(p.damage, p.spell.color === 0xff6622 ? 'fire' : 'arcane');
+        } else if (impacted) {
+          this.spawnBurst(pos, p.spell.color, 10, 7, 0.4, 0.9);
+        }
+      }
+
+      if (impacted || p.life <= 0) {
+        this.scene.remove(p.mesh);
+        this.projectiles.splice(i, 1);
+      }
+    }
+
+    // Update Dragon Shout shockwave rings
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const s = this.shockwaves[i];
+      s.life -= dt;
+      s.mesh.position.addScaledVector(s.vel, dt);
+      s.mesh.scale.addScalar(dt * s.growRate);
+      s.mesh.material.opacity = Math.max(0, (s.life / s.maxLife) * 0.85);
+      if (s.life <= 0) {
+        this.scene.remove(s.mesh);
+        this.shockwaves.splice(i, 1);
+      }
+    }
+
+    // Update debris / ember / spark particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.life -= dt;
+      pt.vel.y -= pt.gravity * dt;
+      pt.mesh.position.addScaledVector(pt.vel, dt);
+      const ratio = Math.max(0, pt.life / pt.maxLife);
+      pt.mesh.material.opacity = ratio;
+      pt.mesh.scale.multiplyScalar(0.975);
+      if (pt.life <= 0) {
+        this.scene.remove(pt.mesh);
+        this.particles.splice(i, 1);
+      }
+    }
+  }
+}
