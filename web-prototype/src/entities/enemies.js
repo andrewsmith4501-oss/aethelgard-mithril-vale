@@ -15,6 +15,19 @@ const ENEMY_CONFIGS = {
     xp: 55,
     gold: 18,
   },
+  warlord: {
+    name: 'Uruk Warlord Azog',
+    sub: 'LV 4 · OUTPOST CHAMPION',
+    maxHp: 210,
+    damage: 22,
+    speed: 5.4,
+    attackRange: 3.1,
+    aggroRange: 26,
+    hitRadius: 1.3,
+    hitHeight: 1.65,
+    xp: 135,
+    gold: 55,
+  },
   wight: {
     name: 'Barrow-Wight',
     sub: 'LV 3 · UNDEAD SPECTER',
@@ -309,9 +322,10 @@ export class EnemyEntity {
     this.roarCooldown = 8 + Math.random() * 8;
     this.provoked = false;
 
-    if (type === 'orc') {
+    if (type === 'orc' || type === 'warlord') {
       const parts = buildOrcMesh();
       this.mesh = parts.grp;
+      if (type === 'warlord') this.mesh.scale.setScalar(1.32);
       this.armPivot = parts.armPivot;
       this.leftLeg = parts.leftLeg;
       this.rightLeg = parts.rightLeg;
@@ -543,9 +557,9 @@ export class EnemyEntity {
 
 export function spawnValeEnemies(engine) {
   const list = [
-    // Orc Raider Outpost (East: 56, 8)
+    // Orc Raider Outpost (East: 56, 8) + Champion Mini-Boss
     new EnemyEntity('orc', 46, 12, engine),
-    new EnemyEntity('orc', 55, 3, engine),
+    new EnemyEntity('warlord', 55, 5, engine),
     new EnemyEntity('orc', 60, 14, engine),
     // Patrolling road orc near east shore
     new EnemyEntity('orc', 26, 22, engine),

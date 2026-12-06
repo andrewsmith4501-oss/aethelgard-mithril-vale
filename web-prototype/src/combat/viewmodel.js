@@ -48,6 +48,57 @@ export const SPELLS = [
     heal: 42,
     desc: 'Restores Health with radiant Valar light',
   },
+  {
+    id: 'lightning',
+    name: 'Storm of Manwë',
+    cost: 24,
+    cooldown: 0.72,
+    color: 0x8ef7ff,
+    emissive: 0x2de8ff,
+    damage: 38,
+    speed: 999,
+    aoe: 11.0,
+    desc: 'Instant crackling Chain Lightning arcing across 3 foes',
+  },
+];
+
+export const WEAPONS = [
+  {
+    id: 'sword',
+    name: "Narsil's Echo",
+    tag: 'RUNED LONGSWORD',
+    dmgMult: 1.0,
+    spellBonus: 1.0,
+    mpCostMult: 1.0,
+    reach: 3.7,
+    swingTime: 0.30,
+    heavyTime: 0.44,
+    knock: 6,
+  },
+  {
+    id: 'axe',
+    name: 'Khazad-Vael Greataxe',
+    tag: 'DWARVEN BATTLEAXE',
+    dmgMult: 1.44,
+    spellBonus: 0.92,
+    mpCostMult: 1.0,
+    reach: 4.3,
+    swingTime: 0.42,
+    heavyTime: 0.56,
+    knock: 13,
+  },
+  {
+    id: 'staff',
+    name: 'Aetherstaff of Caras-Vael',
+    tag: 'ELVEN ARCANE STAFF',
+    dmgMult: 0.72,
+    spellBonus: 1.38,
+    mpCostMult: 0.75,
+    reach: 3.9,
+    swingTime: 0.34,
+    heavyTime: 0.48,
+    knock: 8,
+  },
 ];
 
 export class FirstPersonViewmodel {
@@ -69,18 +120,37 @@ export class FirstPersonViewmodel {
     // Left hand spell state
     this.castTimer = 0;
     this.activeSpellIndex = 0;
+    this.activeWeaponIndex = 0;
 
     // Procedural sway & bob
     this.bobPhase = 0;
     this.swayX = 0;
     this.swayY = 0;
 
-    this._buildSword(engine.textures);
+    this._buildWeapons(engine.textures);
     this._buildSpellHand();
+    this._buildSlashTrail();
+    this.setWeapon(0);
     this.setSpell(0);
   }
 
-  _buildSword(textures) {
+  _buildSlashTrail() {
+    // Glowing melee slash arc ribbon attached to camera
+    const arcGeo = new THREE.RingGeometry(0.42, 0.72, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
+    this.slashTrailMat = new THREE.MeshBasicMaterial({
+      color: 0x9ef0ff,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.slashTrail = new THREE.Mesh(arcGeo, this.slashTrailMat);
+    this.slashTrail.position.set(0.02, -0.05, -0.82);
+    this.root.add(this.slashTrail);
+  }
+
+  _buildWeapons(textures) {
     this.swordPivot = new THREE.Group();
     this.swordPivot.position.set(0.42, -0.46, -0.68);
     this.swordPivot.scale.setScalar(0.74);
@@ -105,62 +175,102 @@ export class FirstPersonViewmodel {
       roughness: 0.88,
     });
 
+    const woodMat = new THREE.MeshStandardMaterial({
+      map: textures.wood.map,
+      normalMap: textures.wood.normalMap,
+      roughness: 0.78,
+    });
+
     this.runeMat = new THREE.MeshStandardMaterial({
       color: 0x9beaff,
       emissive: 0x3ac8ff,
-      emissiveIntensity: 1.4,
+      emissiveIntensity: 1.5,
       roughness: 0.2,
     });
 
-    const sword = new THREE.Group();
-    // Tilt forward & inward like Skyrim first-person idle stance
-    sword.rotation.set(-0.26, -0.18, 0.16);
-    this.swordPivot.add(sword);
-    this.swordMesh = sword;
-
-    // Pommel & Grip
-    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), goldMat);
-    pommel.position.y = -0.19;
-    sword.add(pommel);
-
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.2, 8), leatherMat);
-    grip.position.y = -0.08;
-    sword.add(grip);
-
-    // Swept Elven/Númenórean Crossguard
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.028, 0.042), goldMat);
-    guard.position.y = 0.03;
-    sword.add(guard);
-
-    const guardGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), this.runeMat);
-    guardGem.position.set(0, 0.03, 0.022);
-    sword.add(guardGem);
-
-    // Tapered Steel Blade
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.78, 0.014), bladeMat);
-    blade.position.y = 0.43;
-    sword.add(blade);
-
-    // Pointed Blade Tip
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.041, 0.18, 4), bladeMat);
-    tip.position.y = 0.91;
-    tip.rotation.y = Math.PI / 4;
-    tip.scale.set(1, 1, 0.25);
-    sword.add(tip);
-
-    // Glowing Mithril Rune Fuller Line
-    const runeStrip = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.56, 0.017), this.runeMat);
-    runeStrip.position.y = 0.36;
-    sword.add(runeStrip);
-
-    // Armored Right Forearm
+    // Armored Right Forearm (shared across all 3 weapons)
     const arm = new THREE.Mesh(
       new THREE.CylinderGeometry(0.045, 0.056, 0.32, 8),
       new THREE.MeshStandardMaterial({ color: 0x3e4450, metalness: 0.65, roughness: 0.4 })
     );
     arm.position.set(0.04, -0.34, 0.06);
     arm.rotation.x = 0.35;
-    sword.add(arm);
+    this.swordPivot.add(arm);
+
+    this.weaponGroups = [];
+
+    // 1. NARSIL'S ECHO (Runed Mithril Longsword)
+    const sword = new THREE.Group();
+    sword.rotation.set(-0.26, -0.18, 0.16);
+    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), goldMat);
+    pommel.position.y = -0.19;
+    sword.add(pommel);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.2, 8), leatherMat);
+    grip.position.y = -0.08;
+    sword.add(grip);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.028, 0.042), goldMat);
+    guard.position.y = 0.03;
+    sword.add(guard);
+    const guardGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), this.runeMat);
+    guardGem.position.set(0, 0.03, 0.022);
+    sword.add(guardGem);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.78, 0.014), bladeMat);
+    blade.position.y = 0.43;
+    sword.add(blade);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.041, 0.18, 4), bladeMat);
+    tip.position.y = 0.91;
+    tip.rotation.y = Math.PI / 4;
+    tip.scale.set(1, 1, 0.25);
+    sword.add(tip);
+    const runeStrip = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.56, 0.017), this.runeMat);
+    runeStrip.position.y = 0.36;
+    sword.add(runeStrip);
+    this.swordPivot.add(sword);
+    this.weaponGroups.push(sword);
+
+    // 2. KHAZAD-VAEL GREATAXE (Dwarven Twin-Bladed Battleaxe)
+    const axe = new THREE.Group();
+    axe.rotation.set(-0.22, -0.22, 0.14);
+    const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 1.08, 8), woodMat);
+    haft.position.y = 0.34;
+    axe.add(haft);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.18, 8), goldMat);
+    collar.position.y = 0.72;
+    axe.add(collar);
+    for (const side of [-1, 1]) {
+      const axeBlade = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.022), bladeMat);
+      axeBlade.position.set(side * 0.14, 0.74, 0);
+      axeBlade.rotation.z = side * -0.18;
+      axe.add(axeBlade);
+      const runeEdge = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.24, 0.026), this.runeMat);
+      runeEdge.position.set(side * 0.22, 0.74, 0);
+      axe.add(runeEdge);
+    }
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.18, 4), goldMat);
+    spike.position.y = 0.96;
+    axe.add(spike);
+    this.swordPivot.add(axe);
+    this.weaponGroups.push(axe);
+
+    // 3. AETHERSTAFF OF CARAS-VAEL (Elven Mithril Arcane Staff)
+    const staff = new THREE.Group();
+    staff.rotation.set(-0.2, -0.14, 0.12);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.026, 1.15, 8), woodMat);
+    shaft.position.y = 0.34;
+    staff.add(shaft);
+    const cradle = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.014, 8, 20), goldMat);
+    cradle.position.y = 0.94;
+    staff.add(cradle);
+    this.staffCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), this.runeMat);
+    this.staffCrystal.position.y = 0.94;
+    staff.add(this.staffCrystal);
+    this.swordPivot.add(staff);
+    this.weaponGroups.push(staff);
+  }
+
+  setWeapon(index) {
+    this.activeWeaponIndex = index;
+    this.weaponGroups.forEach((g, i) => { g.visible = i === index; });
   }
 
   _buildSpellHand() {
@@ -218,10 +328,15 @@ export class FirstPersonViewmodel {
   }
 
   triggerSwing(heavy = false) {
+    const w = WEAPONS[this.activeWeaponIndex];
     this.isHeavySwing = heavy;
-    this.swingDuration = heavy ? 0.44 : 0.30;
+    this.swingDuration = heavy ? w.heavyTime : w.swingTime;
     this.swingTimer = this.swingDuration;
     this.comboStep = (this.comboStep + 1) % 3;
+    if (this.slashTrail) {
+      this.slashTrailMat.color.setHex(heavy ? 0xffcf55 : 0x9ef0ff);
+      this.slashTrail.rotation.z = this.comboStep === 1 ? -0.35 : this.comboStep === 2 ? 2.7 : 1.15;
+    }
   }
 
   triggerCast() {
@@ -292,6 +407,11 @@ export class FirstPersonViewmodel {
       const arc = Math.sin((t - 0.15) * Math.PI);
       const mult = this.isHeavySwing ? 1.38 : 1.0;
 
+      if (this.slashTrailMat) {
+        this.slashTrailMat.opacity = Math.sin(t * Math.PI) * (this.isHeavySwing ? 0.72 : 0.45);
+        this.slashTrail.scale.setScalar(0.85 + t * 0.45);
+      }
+
       if (this.comboStep === 1) {
         // Right-to-left diagonal slash
         sx -= strike * 0.48 * mult;
@@ -343,12 +463,19 @@ export class FirstPersonViewmodel {
     this.handPivot.position.lerp(new THREE.Vector3(hx, hy, hz), Math.min(1, dt * 18));
     this.handPivot.rotation.x = THREE.MathUtils.lerp(this.handPivot.rotation.x, hrx, Math.min(1, dt * 18));
 
-    // Orbiting spell orb & rune ring
+    // Orbiting spell orb, staff crystal & rune ring
     const pulse = 1 + Math.sin(elapsed * 6.5) * 0.14;
     this.spellOrb.scale.setScalar(pulse);
     this.spellOrb.rotation.y += dt * 2.6;
     this.spellOrb.rotation.x += dt * 1.4;
     this.spellRing.rotation.z += dt * 3.4;
     this.spellRing.rotation.x = Math.PI / 2 + Math.sin(elapsed * 2.1) * 0.35;
+    if (this.staffCrystal) {
+      this.staffCrystal.rotation.y += dt * 2.8;
+      this.staffCrystal.position.y = 0.94 + Math.sin(elapsed * 3.5) * 0.025;
+    }
+    if (this.swingTimer <= 0 && this.slashTrailMat) {
+      this.slashTrailMat.opacity = 0;
+    }
   }
 }

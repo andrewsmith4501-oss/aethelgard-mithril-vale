@@ -406,6 +406,35 @@ export class FantasyAudioEngine {
       g.connect(this.reverbNode);
       osc.start(now);
       osc.stop(now + 0.3);
+    } else if (kind === 'lightning') {
+      // Electric snap + rolling alpine thunder crack
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2400, now);
+      bp.frequency.exponentialRampToValueAtTime(260, now + 0.36);
+      bp.Q.value = 1.8;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.62, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      ng.connect(this.reverbNode);
+      src.start(now, 0, 0.45);
+
+      const zap = this.ctx.createOscillator();
+      zap.type = 'sawtooth';
+      zap.frequency.setValueAtTime(980, now);
+      zap.frequency.exponentialRampToValueAtTime(110, now + 0.22);
+      const zg = this.ctx.createGain();
+      zg.gain.setValueAtTime(0.24, now);
+      zg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      zap.connect(zg);
+      zg.connect(this.sfxGain);
+      zap.start(now);
+      zap.stop(now + 0.25);
     } else if (kind === 'heal') {
       // Radiant Valar restoration chord
       [587.33, 739.99, 880.0, 1174.66].forEach((f, idx) => {
@@ -553,6 +582,44 @@ export class FantasyAudioEngine {
     carrier.start(now);
     mod.stop(now + 2.1);
     carrier.stop(now + 2.1);
+  }
+
+  playDodgeWhoosh() {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(640, now);
+    filt.frequency.exponentialRampToValueAtTime(190, now + 0.22);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now, 0, 0.26);
+  }
+
+  playThunderRumble() {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(220, now);
+    lp.frequency.exponentialRampToValueAtTime(55, now + 2.4);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.45, now + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.5);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    g.connect(this.reverbNode);
+    src.start(now, 0, 2.6);
   }
 
   playFanfare(major = false) {
