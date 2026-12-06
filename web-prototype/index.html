@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#080a0f" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <title>Aethelgard: Chronicles of the Mithril Vale</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Screen-space combat / elemental overlays -->
+  <div id="vignette-overlay"></div>
+  <div id="damage-flash"></div>
+  <div id="shout-wave"></div>
+  <div id="heal-flash"></div>
+  <div id="frost-overlay"></div>
+
+  <!-- TITLE / CHARACTER CREATION OVERLAY -->
+  <div id="title-screen" class="overlay-screen active">
+    <div class="title-backdrop"></div>
+    <div class="title-content">
+      <div class="crest-eyebrow">CHRONICLES OF THE FOURTH AGE</div>
+      <h1 class="game-title">AETHELGARD</h1>
+      <div class="game-subtitle">THE MITHRIL VALE</div>
+      <p class="title-lore">
+        The ancient Beacon of Caras-Vael lies dark. Barrow-Wights stir beneath the silver peaks, Orc raiders hold the Elven arches, and the Fell-Drake Vaeloryx circles the crags. Claim your lineage, master blade and arcane fire, and rekindle the Vale.
+      </p>
+
+      <div class="lineage-selector">
+        <div class="section-label">CHOOSE YOUR D&amp;D × TOLKIEN LINEAGE</div>
+        <div class="lineage-grid" id="lineage-grid">
+          <button class="lineage-card selected" data-class="ranger">
+            <div class="lineage-name">Dúnedain Ranger</div>
+            <div class="lineage-sub">Balanced Blade &amp; Flame</div>
+            <div class="lineage-stats">STR 15 · DEX 16 · INT 13 · CON 15</div>
+          </button>
+          <button class="lineage-card" data-class="battlemage">
+            <div class="lineage-name">High Elf Battlemage</div>
+            <div class="lineage-sub">Arcane Mastery &amp; Fast Magicka</div>
+            <div class="lineage-stats">STR 12 · DEX 14 · INT 18 · CON 13</div>
+          </button>
+          <button class="lineage-card" data-class="runesmith">
+            <div class="lineage-name">Dwarven Runesmith</div>
+            <div class="lineage-sub">Heavy Poise, Steel &amp; Shout</div>
+            <div class="lineage-stats">STR 18 · DEX 11 · INT 13 · CON 18</div>
+          </button>
+          <button class="lineage-card" data-class="shadowblade">
+            <div class="lineage-name">Drow Shadowblade</div>
+            <div class="lineage-sub">Lethal Crits &amp; Eldritch Speed</div>
+            <div class="lineage-stats">STR 14 · DEX 18 · INT 16 · CON 12</div>
+          </button>
+        </div>
+      </div>
+
+      <button id="btn-enter-world" class="btn-primary">
+        <span>ENTER THE MITHRIL VALE</span>
+      </button>
+      <button id="btn-install-app" class="btn-secondary hidden" style="margin-left:10px;">
+        INSTALL ON DEVICE
+      </button>
+
+      <div class="controls-strip">
+        <span><b>WASD</b> Move</span>
+        <span><b>Shift</b> Sprint</span>
+        <span><b>Space</b> Jump</span>
+        <span><b>LMB</b> Sword (Hold: Heavy)</span>
+        <span><b>RMB</b> Cast Spell</span>
+        <span><b>F</b> Parry / Block</span>
+        <span><b>1-4</b> Spells</span>
+        <span><b>Q</b> Dragon Shout</span>
+        <span><b>E</b> Interact</span>
+        <span><b>Tab</b> Grimoire / Stats</span>
+        <span><b>T</b> Pass Time</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ACTIVE HUD -->
+  <div id="hud" class="hidden">
+    <!-- Top Skyrim-style Compass -->
+    <div id="compass-wrapper">
+      <div id="compass-bar">
+        <div id="compass-track"></div>
+        <div id="compass-center-notch"></div>
+      </div>
+      <div id="location-banner" class="hidden">
+        <div class="loc-eyebrow">DISCOVERED</div>
+        <div id="location-title">THE MITHRIL VALE</div>
+      </div>
+    </div>
+
+    <!-- Top-Right Quest & Time Tracker -->
+    <div id="quest-panel">
+      <div class="quest-header">
+        <span id="quest-title">THE SHATTERED CROWN</span>
+        <span id="time-display">09:30 · DAWN</span>
+      </div>
+      <div id="quest-objective">Speak to Alden the Grey Ranger or recover 3 Runic Relics (0/3)</div>
+      <div id="relic-pips">
+        <span class="relic-pip" id="relic-pip-0" title="Sunfire Relic">◆</span>
+        <span class="relic-pip" id="relic-pip-1" title="Frostheart Relic">◆</span>
+        <span class="relic-pip" id="relic-pip-2" title="Starlight Relic">◆</span>
+      </div>
+    </div>
+
+    <!-- Boss / Target Health Bar -->
+    <div id="target-bar-wrap" class="hidden">
+      <div id="target-name">BARROW-WIGHT LORD</div>
+      <div id="target-sub">LV 4 · UNDEAD GUARDIAN</div>
+      <div class="target-hp-bg">
+        <div id="target-hp-fill"></div>
+      </div>
+    </div>
+
+    <!-- Center Crosshair & Interaction Prompt -->
+    <div id="crosshair">
+      <div class="ch-line ch-top"></div>
+      <div class="ch-line ch-bottom"></div>
+      <div class="ch-line ch-left"></div>
+      <div class="ch-line ch-right"></div>
+      <div class="ch-dot"></div>
+      <div id="hit-marker"></div>
+    </div>
+
+    <div id="interact-prompt" class="hidden">
+      <span class="key-cap">E</span>
+      <span id="interact-text">Examine Lore Stone</span>
+    </div>
+
+    <!-- Floating d20 Combat / Notification Log -->
+    <div id="combat-feed"></div>
+
+    <!-- Bottom-Left Equipped Hands & Spells -->
+    <div id="spell-dock">
+      <div class="spell-slot active" data-spell="0">
+        <span class="slot-key">1</span>
+        <span class="slot-icon fire">🔥</span>
+        <span class="slot-name">Flame of Anor</span>
+      </div>
+      <div class="spell-slot" data-spell="1">
+        <span class="slot-key">2</span>
+        <span class="slot-icon frost">❄</span>
+        <span class="slot-name">Caradhras Frost</span>
+      </div>
+      <div class="spell-slot" data-spell="2">
+        <span class="slot-key">3</span>
+        <span class="slot-icon arcane">✦</span>
+        <span class="slot-name">Eldritch Surge</span>
+      </div>
+      <div class="spell-slot" data-spell="3">
+        <span class="slot-key">4</span>
+        <span class="slot-icon heal">✧</span>
+        <span class="slot-name">Valar's Grace</span>
+      </div>
+    </div>
+
+    <!-- Bottom-Center Skyrim Vitals (Magicka / Health / Stamina) + Shout -->
+    <div id="vitals-container">
+      <div class="vital-group magicka">
+        <div class="vital-label">MAGICKA <span id="mp-val">100</span></div>
+        <div class="vital-bar-bg"><div id="mp-fill" class="vital-fill"></div></div>
+      </div>
+      <div class="vital-group health">
+        <div class="vital-label">HEALTH <span id="hp-val">120</span></div>
+        <div class="vital-bar-bg"><div id="hp-fill" class="vital-fill"></div></div>
+      </div>
+      <div class="vital-group stamina">
+        <div class="vital-label">STAMINA <span id="sp-val">100</span></div>
+        <div class="vital-bar-bg"><div id="sp-fill" class="vital-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Bottom-Right Dragon Shout & Level Indicator -->
+    <div id="shout-dock">
+      <div id="shout-badge">
+        <div class="shout-key">Q</div>
+        <div class="shout-info">
+          <div class="shout-name">FUS · VALAR</div>
+          <div class="shout-sub" id="shout-status">READY</div>
+        </div>
+        <div class="shout-ring-bg"><div id="shout-cooldown-fill"></div></div>
+      </div>
+      <div id="level-pill">
+        <span id="hud-level">LV 1</span>
+        <span id="hud-gold">25 GP</span>
+        <span id="hud-potions" title="Press H to drink Health Potion">[H] 2 Potions</span>
+      </div>
+    </div>
+
+    <!-- Mobile Touch Controls (auto-shown on Pixel 10 Pro / touchscreens) -->
+    <div id="mobile-controls" class="hidden">
+      <div id="touch-look-zone"></div>
+      <div id="touch-joystick-base">
+        <div id="touch-joystick-knob"></div>
+      </div>
+      <div id="mobile-action-cluster">
+        <button id="mbtn-interact" class="mbtn mbtn-interact hidden">E · ACT</button>
+        <button id="mbtn-shout" class="mbtn mbtn-shout">SHOUT</button>
+        <button id="mbtn-parry" class="mbtn mbtn-parry">PARRY</button>
+        <button id="mbtn-spell" class="mbtn mbtn-spell">SPELL</button>
+        <button id="mbtn-sword" class="mbtn mbtn-sword">SWORD</button>
+        <button id="mbtn-jump" class="mbtn mbtn-jump">JUMP</button>
+      </div>
+      <div id="mobile-top-buttons">
+        <button id="mbtn-grimoire" class="mbtn-mini">GRIMOIRE</button>
+        <button id="mbtn-potion" class="mbtn-mini">POTION</button>
+        <button id="mbtn-time" class="mbtn-mini">TIME</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DIALOGUE / LORE MODAL -->
+  <div id="dialogue-modal" class="modal-overlay hidden">
+    <div class="parchment-panel">
+      <div class="panel-eyebrow" id="dialogue-eyebrow">WAYFARER'S CAMP</div>
+      <h2 id="dialogue-speaker">Alden the Grey Ranger</h2>
+      <p id="dialogue-body"></p>
+      <div id="dialogue-choices"></div>
+    </div>
+  </div>
+
+  <!-- CHARACTER SHEET / GRIMOIRE / PAUSE MENU (TAB / ESC) -->
+  <div id="grimoire-modal" class="modal-overlay hidden">
+    <div class="grimoire-panel">
+      <div class="grimoire-header">
+        <div>
+          <div class="panel-eyebrow" id="sheet-lineage">DÚNEDAIN RANGER</div>
+          <h2>CHARACTER GRIMOIRE</h2>
+        </div>
+        <button id="btn-resume" class="btn-secondary">RESUME [ESC / TAB]</button>
+      </div>
+      <div class="grimoire-grid">
+        <div class="grimoire-col">
+          <h3>D&amp;D ABILITY SCORES</h3>
+          <div id="ability-list" class="ability-list"></div>
+          <div class="xp-block">
+            <div class="xp-header">
+              <span id="sheet-level">Level 1</span>
+              <span id="sheet-xp">0 / 150 XP</span>
+            </div>
+            <div class="xp-bar-bg"><div id="sheet-xp-fill"></div></div>
+            <div id="perk-area" class="perk-area hidden">
+              <div class="perk-banner">LEVEL UP! CHOOSE A BOON:</div>
+              <div class="perk-buttons">
+                <button class="btn-perk" data-perk="might">+20 Max HP &amp; +18% Blade Damage</button>
+                <button class="btn-perk" data-perk="arcana">+25 Max Magicka &amp; +20% Spell Power</button>
+                <button class="btn-perk" data-perk="vigor">+25 Max Stamina &amp; -20% Shout Cooldown</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="grimoire-col">
+          <h3>INVENTORY &amp; RELICS</h3>
+          <div id="inventory-list" class="inventory-list"></div>
+          <h3 style="margin-top:16px;">AUDIO &amp; QUALITY</h3>
+          <div class="settings-row">
+            <label>Master Audio</label>
+            <input type="range" id="vol-master" min="0" max="1" step="0.05" value="0.75" />
+          </div>
+          <div class="settings-row">
+            <label>Music Volume</label>
+            <input type="range" id="vol-music" min="0" max="1" step="0.05" value="0.6" />
+          </div>
+          <div class="settings-row">
+            <label>Mouse Sensitivity</label>
+            <input type="range" id="mouse-sens" min="0.4" max="2.5" step="0.1" value="1.0" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VICTORY / DEATH OVERLAY -->
+  <div id="end-modal" class="modal-overlay hidden">
+    <div class="parchment-panel center">
+      <div class="panel-eyebrow" id="end-eyebrow">FATE SEALED</div>
+      <h2 id="end-title">YOU HAVE FALLEN</h2>
+      <p id="end-desc"></p>
+      <button id="btn-respawn" class="btn-primary"><span>RISE AGAIN AT WAYFARER'S CAMP</span></button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

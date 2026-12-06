@@ -1,0 +1,26 @@
+{
+  "name": "Aethelgard: Chronicles of the Mithril Vale",
+  "short_name": "Aethelgard",
+  "description": "3D First-Person Fantasy Action-RPG inspired by Skyrim, D&D, and Tolkien",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#080a0f",
+  "theme_color": "#080a0f",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,569 @@
+import * as THREE from 'three';
+import { getTerrainHeight } from '../world/terrain.js';
+
+const ENEMY_CONFIGS = {
+  orc: {
+    name: 'Orc Marauder',
+    sub: 'LV 2 · GOBLINOID RAIDER',
+    maxHp: 95,
+    damage: 14,
+    speed: 5.2,
+    attackRange: 2.6,
+    aggroRange: 24,
+    hitRadius: 1.05,
+    hitHeight: 1.3,
+    xp: 55,
+    gold: 18,
+  },
+  wight: {
+    name: 'Barrow-Wight',
+    sub: 'LV 3 · UNDEAD SPECTER',
+    maxHp: 115,
+    damage: 16,
+    speed: 4.8,
+    attackRange: 3.0,
+    rangedRange: 18,
+    aggroRange: 28,
+    hitRadius: 1.05,
+    hitHeight: 1.5,
+    xp: 75,
+    gold: 26,
+  },
+  golem: {
+    name: 'Runic Stone Golem',
+    sub: 'LV 5 · ANCIENT GUARDIAN',
+    maxHp: 260,
+    damage: 26,
+    speed: 3.4,
+    attackRange: 3.6,
+    aggroRange: 26,
+    hitRadius: 1.65,
+    hitHeight: 2.1,
+    xp: 160,
+    gold: 65,
+  },
+  drake: {
+    name: 'Vaeloryx the Fell-Drake',
+    sub: 'LV 7 · ELDER WYRM OF THE PEAKS',
+    maxHp: 380,
+    damage: 22,
+    speed: 14.0,
+    attackRange: 42,
+    aggroRange: 95,
+    hitRadius: 3.8,
+    hitHeight: 0.0,
+    xp: 350,
+    gold: 200,
+    isFlying: true,
+  },
+};
+
+function buildOrcMesh() {
+  const grp = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x3b4f32, roughness: 0.85 });
+  const armorMat = new THREE.MeshStandardMaterial({ color: 0x2f2d2c, metalness: 0.65, roughness: 0.45 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff4422 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b2, metalness: 0.85, roughness: 0.25 });
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.05, 0.56), armorMat);
+  torso.position.y = 1.25;
+  torso.castShadow = true;
+  grp.add(torso);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.46), skinMat);
+  head.position.y = 2.02;
+  head.castShadow = true;
+  grp.add(head);
+
+  // Glowing crimson eyes
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.05), eyeMat);
+    eye.position.set(s * 0.11, 2.08, 0.23);
+    grp.add(eye);
+  }
+
+  // Legs
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.78, 0.3), armorMat);
+  leftLeg.position.set(-0.24, 0.39, 0);
+  const rightLeg = leftLeg.clone();
+  rightLeg.position.x = 0.24;
+  grp.add(leftLeg, rightLeg);
+
+  // Weapon Arm Pivot
+  const armPivot = new THREE.Group();
+  armPivot.position.set(0.62, 1.55, 0);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, 0.26), skinMat);
+  arm.position.y = -0.3;
+  armPivot.add(arm);
+
+  // Jagged Orc Cleaver
+  const cleaver = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 0.22), steelMat);
+  cleaver.position.set(0, -0.78, 0.35);
+  cleaver.rotation.x = Math.PI / 2.6;
+  armPivot.add(cleaver);
+  grp.add(armPivot);
+
+  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, 0.26), skinMat);
+  leftArm.position.set(-0.62, 1.25, 0);
+  grp.add(leftArm);
+
+  return { grp, armPivot, leftLeg, rightLeg };
+}
+
+function buildWightMesh() {
+  const grp = new THREE.Group();
+  const robeMat = new THREE.MeshStandardMaterial({ color: 0x161c28, roughness: 0.9 });
+  const spectralMat = new THREE.MeshStandardMaterial({
+    color: 0x62f2ff,
+    emissive: 0x1ec8ff,
+    emissiveIntensity: 2.3,
+    roughness: 0.2,
+  });
+
+  const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.15, 8), robeMat);
+  cloak.position.y = 1.28;
+  cloak.castShadow = true;
+  grp.add(cloak);
+
+  const hood = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.6, 7), robeMat);
+  hood.position.y = 2.42;
+  grp.add(hood);
+
+  // Spectral Crown & Glowing Eyes
+  const crown = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 6, 12), spectralMat);
+  crown.rotation.x = Math.PI / 2;
+  crown.position.y = 2.55;
+  grp.add(crown);
+
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), spectralMat);
+    eye.position.set(s * 0.1, 2.26, 0.24);
+    grp.add(eye);
+  }
+
+  const armPivot = new THREE.Group();
+  armPivot.position.set(0.55, 1.75, 0.1);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.35, 0.04), spectralMat);
+  blade.position.set(0, -0.35, 0.45);
+  blade.rotation.x = Math.PI / 2.4;
+  armPivot.add(blade);
+  grp.add(armPivot);
+
+  const auraLight = new THREE.PointLight(0x3ad8ff, 4.5, 10, 1.7);
+  auraLight.position.set(0, 1.9, 0.3);
+  grp.add(auraLight);
+
+  return { grp, armPivot };
+}
+
+function buildGolemMesh(textures) {
+  const grp = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({
+    map: textures.rock.map,
+    normalMap: textures.rock.normalMap,
+    color: 0x5d646e,
+    roughness: 0.85,
+  });
+  const runeMat = new THREE.MeshStandardMaterial({
+    color: 0xffbb44,
+    emissive: 0xff7b1a,
+    emissiveIntensity: 2.5,
+  });
+
+  const body = new THREE.Mesh(new THREE.DodecahedronGeometry(1.25, 0), stoneMat);
+  body.position.y = 2.25;
+  body.scale.set(1.15, 1.15, 0.9);
+  body.castShadow = true;
+  grp.add(body);
+
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), runeMat);
+  core.position.set(0, 2.3, 0.92);
+  grp.add(core);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.72, 0.85), stoneMat);
+  head.position.y = 3.65;
+  head.castShadow = true;
+  grp.add(head);
+
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.08), runeMat);
+  visor.position.set(0, 3.68, 0.43);
+  grp.add(visor);
+
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.3, 0.65), stoneMat);
+  leftLeg.position.set(-0.55, 0.65, 0);
+  const rightLeg = leftLeg.clone();
+  rightLeg.position.x = 0.55;
+  grp.add(leftLeg, rightLeg);
+
+  const armPivot = new THREE.Group();
+  armPivot.position.set(1.45, 2.75, 0);
+  const fist = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.85, 0.68), stoneMat);
+  fist.position.y = -0.85;
+  fist.castShadow = true;
+  armPivot.add(fist);
+  grp.add(armPivot);
+
+  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.75, 0.65), stoneMat);
+  leftArm.position.set(-1.45, 1.9, 0);
+  leftArm.castShadow = true;
+  grp.add(leftArm);
+
+  const light = new THREE.PointLight(0xff8a2b, 5, 12, 1.6);
+  light.position.set(0, 2.4, 1.2);
+  grp.add(light);
+
+  return { grp, armPivot, leftLeg, rightLeg };
+}
+
+function buildFellDrakeMesh() {
+  const grp = new THREE.Group();
+  const scaleMat = new THREE.MeshStandardMaterial({ color: 0x261a1d, roughness: 0.65, metalness: 0.35 });
+  const membraneMat = new THREE.MeshStandardMaterial({
+    color: 0x5c231c,
+    roughness: 0.8,
+    side: THREE.DoubleSide,
+  });
+  const fireMat = new THREE.MeshBasicMaterial({ color: 0xff7722 });
+
+  // Dragon Body & Neck
+  const body = new THREE.Mesh(new THREE.ConeGeometry(1.4, 6.2, 7), scaleMat);
+  body.rotation.x = Math.PI / 2;
+  body.castShadow = true;
+  grp.add(body);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.9, 3.2, 7), scaleMat);
+  neck.rotation.x = Math.PI / 2.4;
+  neck.position.set(0, 0.6, 3.6);
+  grp.add(neck);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.95, 2.1), scaleMat);
+  head.position.set(0, 1.0, 5.4);
+  grp.add(head);
+
+  // Glowing molten eyes & fiery throat
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), fireMat);
+    eye.position.set(s * 0.45, 1.25, 5.9);
+    grp.add(eye);
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.3, 5), scaleMat);
+    horn.position.set(s * 0.48, 1.65, 4.6);
+    horn.rotation.x = -0.8;
+    grp.add(horn);
+  }
+
+  // Tail
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.75, 7.2, 6), scaleMat);
+  tail.rotation.x = -Math.PI / 2;
+  tail.position.set(0, 0, -5.8);
+  grp.add(tail);
+
+  // Articulated Left & Right Wings
+  const wingGeo = new THREE.PlaneGeometry(7.8, 4.2, 2, 1);
+  wingGeo.rotateX(-Math.PI / 2);
+
+  const leftWingPivot = new THREE.Group();
+  leftWingPivot.position.set(-1.1, 0.4, 0.8);
+  const leftWing = new THREE.Mesh(wingGeo, membraneMat);
+  leftWing.position.set(-3.9, 0, -0.4);
+  leftWing.castShadow = true;
+  leftWingPivot.add(leftWing);
+
+  const rightWingPivot = new THREE.Group();
+  rightWingPivot.position.set(1.1, 0.4, 0.8);
+  const rightWing = new THREE.Mesh(wingGeo, membraneMat);
+  rightWing.position.set(3.9, 0, -0.4);
+  rightWing.castShadow = true;
+  rightWingPivot.add(rightWing);
+
+  grp.add(leftWingPivot, rightWingPivot);
+
+  const fireLight = new THREE.PointLight(0xff6622, 14, 34, 1.3);
+  fireLight.position.set(0, 0.6, 5.8);
+  grp.add(fireLight);
+
+  return { grp, leftWingPivot, rightWingPivot };
+}
+
+export class EnemyEntity {
+  constructor(type, x, z, engine) {
+    this.type = type;
+    const cfg = ENEMY_CONFIGS[type];
+    Object.assign(this, cfg);
+    this.hp = this.maxHp;
+    this.dead = false;
+    this.deathTimer = 0;
+
+    this.homePos = new THREE.Vector3(x, getTerrainHeight(x, z), z);
+    this.pos = this.homePos.clone();
+    this.vel = new THREE.Vector3();
+
+    this.state = 'idle'; // idle, chase, windup, recover, stagger
+    this.stateTimer = 0;
+    this.attackCooldown = 0;
+    this.rangedCooldown = 2.0;
+    this.chillTimer = 0;
+    this.burnTimer = 0;
+    this.burnTick = 0;
+    this.flashTimer = 0;
+    this.orbitAngle = Math.random() * Math.PI * 2;
+    this.roarCooldown = 8 + Math.random() * 8;
+    this.provoked = false;
+
+    if (type === 'orc') {
+      const parts = buildOrcMesh();
+      this.mesh = parts.grp;
+      this.armPivot = parts.armPivot;
+      this.leftLeg = parts.leftLeg;
+      this.rightLeg = parts.rightLeg;
+    } else if (type === 'wight') {
+      const parts = buildWightMesh();
+      this.mesh = parts.grp;
+      this.armPivot = parts.armPivot;
+    } else if (type === 'golem') {
+      const parts = buildGolemMesh(engine.textures);
+      this.mesh = parts.grp;
+      this.armPivot = parts.armPivot;
+      this.leftLeg = parts.leftLeg;
+      this.rightLeg = parts.rightLeg;
+    } else if (type === 'drake') {
+      const parts = buildFellDrakeMesh();
+      this.mesh = parts.grp;
+      this.leftWingPivot = parts.leftWingPivot;
+      this.rightWingPivot = parts.rightWingPivot;
+      this.pos.y = 34;
+    }
+
+    this.mesh.position.copy(this.pos);
+    engine.scene.add(this.mesh);
+  }
+
+  getHitCenter() {
+    return new THREE.Vector3(this.pos.x, this.pos.y + this.hitHeight, this.pos.z);
+  }
+
+  takeDamage(amount, element, knockDir, knockStrength = 5) {
+    if (this.dead) return false;
+    this.provoked = true;
+    // Brittle bonus if chilled and hit by melee/fire
+    let finalDmg = amount;
+    if (this.chillTimer > 0 && element !== 'frost') finalDmg *= 1.18;
+    this.hp = Math.max(0, this.hp - finalDmg);
+    this.flashTimer = 0.16;
+
+    if (element === 'frost') this.chillTimer = 4.5;
+    if (element === 'fire') this.burnTimer = 3.5;
+
+    if (!this.isFlying && knockDir) {
+      const resist = this.type === 'golem' ? 0.35 : 1.0;
+      this.vel.addScaledVector(knockDir, knockStrength * resist);
+      if (knockStrength >= 10) {
+        this.state = 'stagger';
+        this.stateTimer = 1.15;
+      }
+    }
+
+    if (this.hp <= 0) {
+      this.dead = true;
+      this.deathTimer = 2.0;
+      return true; // killed
+    }
+    return false;
+  }
+
+  stagger(duration = 1.4) {
+    if (this.dead || this.isFlying) return;
+    this.state = 'stagger';
+    this.stateTimer = duration;
+  }
+
+  update(dt, elapsed, playerPos, magicSystem, onAttackPlayer, audio) {
+    if (this.dead) {
+      this.deathTimer -= dt;
+      if (this.isFlying) {
+        this.pos.y = Math.max(getTerrainHeight(this.pos.x, this.pos.z) + 1.2, this.pos.y - dt * 18);
+        this.mesh.rotation.z += dt * 1.4;
+      } else {
+        this.mesh.rotation.x = THREE.MathUtils.lerp(this.mesh.rotation.x, -Math.PI / 2, dt * 6);
+        this.mesh.position.y -= dt * 0.35;
+      }
+      this.mesh.position.copy(this.pos);
+      if (this.deathTimer <= 0) {
+        this.mesh.visible = false;
+      }
+      return;
+    }
+
+    // Elemental Burn DoT
+    if (this.burnTimer > 0) {
+      this.burnTimer -= dt;
+      this.burnTick += dt;
+      if (this.burnTick >= 0.65) {
+        this.burnTick = 0;
+        this.hp = Math.max(1, this.hp - 5);
+        magicSystem.spawnBurst(this.getHitCenter(), 0xff7722, 4, 3, 0.3, 0.7);
+      }
+    }
+    if (this.chillTimer > 0) this.chillTimer -= dt;
+    if (this.flashTimer > 0) this.flashTimer -= dt;
+    if (this.attackCooldown > 0) this.attackCooldown -= dt;
+    if (this.rangedCooldown > 0) this.rangedCooldown -= dt;
+
+    // SPECIAL AI: SOARING FELL-DRAKE VAELORYX
+    if (this.isFlying) {
+      this.orbitAngle += dt * (this.provoked ? 0.34 : 0.18);
+      const centerX = this.provoked ? THREE.MathUtils.lerp(0, playerPos.x, 0.45) : 0;
+      const centerZ = this.provoked ? THREE.MathUtils.lerp(-35, playerPos.z, 0.45) : -28;
+      const orbitR = this.provoked ? 28 : 52;
+      const targetX = centerX + Math.cos(this.orbitAngle) * orbitR;
+      const targetZ = centerZ + Math.sin(this.orbitAngle) * orbitR;
+      const groundH = getTerrainHeight(targetX, targetZ);
+      const targetY = groundH + (this.provoked ? 16 + Math.sin(elapsed * 1.4) * 5 : 32 + Math.sin(elapsed * 0.7) * 6);
+
+      const prevPos = this.pos.clone();
+      this.pos.lerp(new THREE.Vector3(targetX, targetY, targetZ), dt * 2.2);
+      const heading = this.pos.clone().sub(prevPos);
+      if (heading.lengthSq() > 0.0001) {
+        this.mesh.lookAt(this.pos.clone().add(heading));
+      }
+      this.mesh.position.copy(this.pos);
+
+      // Wing flap animation
+      const flap = Math.sin(elapsed * 4.6) * 0.58;
+      this.leftWingPivot.rotation.z = flap;
+      this.rightWingPivot.rotation.z = -flap;
+
+      // Occasional echoing dragon roar
+      this.roarCooldown -= dt;
+      if (this.roarCooldown <= 0) {
+        this.roarCooldown = this.provoked ? 11 : 22;
+        if (audio) audio.playDragonRoar(this.pos, playerPos);
+      }
+
+      // Swoop & Fire Breath attack when provoked or player near Watchtower
+      const distPlayer = this.pos.distanceTo(playerPos);
+      if ((this.provoked || playerPos.z < -48) && distPlayer < 48 && this.rangedCooldown <= 0) {
+        this.rangedCooldown = 4.2;
+        const aimDir = playerPos.clone().add(new THREE.Vector3(0, 1.0, 0)).sub(this.pos).normalize();
+        magicSystem.spawnEnemyProjectile(this.pos.clone().add(new THREE.Vector3(0, -0.5, 0)), aimDir, 0xff6622, this.damage, 30);
+        if (audio) audio.playSpellCast('fire');
+      }
+      return;
+    }
+
+    // GROUND ENEMIES (Orc, Barrow-Wight, Stone Golem)
+    // Apply knockback friction
+    this.pos.addScaledVector(this.vel, dt);
+    this.vel.multiplyScalar(Math.max(0, 1 - dt * 6.5));
+    const groundY = getTerrainHeight(this.pos.x, this.pos.z);
+    this.pos.y = this.type === 'wight' ? groundY + 0.32 + Math.sin(elapsed * 3.5) * 0.18 : groundY;
+
+    const toPlayer = new THREE.Vector3(playerPos.x - this.pos.x, 0, playerPos.z - this.pos.z);
+    const dist = toPlayer.length();
+    const moveSpeed = this.speed * (this.chillTimer > 0 ? 0.5 : 1.0);
+
+    if (this.state === 'stagger') {
+      this.stateTimer -= dt;
+      this.mesh.rotation.z = Math.sin(elapsed * 22) * 0.14;
+      if (this.stateTimer <= 0) {
+        this.mesh.rotation.z = 0;
+        this.state = 'chase';
+      }
+    } else if (this.state === 'windup') {
+      // Clear telegraphed weapon windup so player can parry with [F]!
+      this.stateTimer -= dt;
+      if (this.armPivot) {
+        this.armPivot.rotation.x = THREE.MathUtils.lerp(this.armPivot.rotation.x, -2.1, dt * 10);
+      }
+      if (this.stateTimer <= 0) {
+        // Strike!
+        if (this.armPivot) this.armPivot.rotation.x = 1.1;
+        if (dist <= this.attackRange + 0.9) {
+          onAttackPlayer(this, this.damage);
+        }
+        this.state = 'recover';
+        this.stateTimer = 0.52;
+        this.attackCooldown = this.type === 'golem' ? 1.6 : 1.05;
+      }
+    } else if (this.state === 'recover') {
+      this.stateTimer -= dt;
+      if (this.armPivot) {
+        this.armPivot.rotation.x = THREE.MathUtils.lerp(this.armPivot.rotation.x, 0, dt * 7);
+      }
+      if (this.stateTimer <= 0) this.state = 'chase';
+    } else {
+      // Idle or Chase
+      const engaged = this.provoked || dist < this.aggroRange;
+      if (engaged && dist < 56) {
+        this.state = 'chase';
+        const dir = toPlayer.normalize();
+        this.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+
+        // Barrow-Wight ranged soul bolt
+        if (this.type === 'wight' && dist > 6.5 && dist < this.rangedRange && this.rangedCooldown <= 0) {
+          this.rangedCooldown = 3.2;
+          const aim = playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)).sub(this.getHitCenter()).normalize();
+          magicSystem.spawnEnemyProjectile(this.getHitCenter(), aim, 0x52ebff, 12, 24);
+          if (audio) audio.playSpellCast('frost');
+        }
+
+        if (dist > this.attackRange * 0.85) {
+          this.pos.x += dir.x * moveSpeed * dt;
+          this.pos.z += dir.z * moveSpeed * dt;
+          // Walk leg cycle
+          if (this.leftLeg && this.rightLeg) {
+            const swing = Math.sin(elapsed * 8.5) * 0.45;
+            this.leftLeg.rotation.x = swing;
+            this.rightLeg.rotation.x = -swing;
+          }
+        } else if (this.attackCooldown <= 0) {
+          this.state = 'windup';
+          this.stateTimer = this.type === 'golem' ? 0.65 : 0.44;
+        }
+      } else {
+        this.state = 'idle';
+        // Gentle idle patrol around homePos
+        const patrolX = this.homePos.x + Math.cos(elapsed * 0.45 + this.orbitAngle) * 3.5;
+        const patrolZ = this.homePos.z + Math.sin(elapsed * 0.45 + this.orbitAngle) * 3.5;
+        const toPatrol = new THREE.Vector3(patrolX - this.pos.x, 0, patrolZ - this.pos.z);
+        if (toPatrol.length() > 0.4) {
+          toPatrol.normalize();
+          this.pos.x += toPatrol.x * 1.4 * dt;
+          this.pos.z += toPatrol.z * 1.4 * dt;
+          this.mesh.rotation.y = Math.atan2(toPatrol.x, toPatrol.z);
+        }
+      }
+    }
+
+    // Hit flash scale punch
+    const s = this.flashTimer > 0 ? 1.07 : 1.0;
+    this.mesh.scale.setScalar(s);
+    this.mesh.position.copy(this.pos);
+  }
+}
+
+export function spawnValeEnemies(engine) {
+  const list = [
+    // Orc Raider Outpost (East: 56, 8)
+    new EnemyEntity('orc', 46, 12, engine),
+    new EnemyEntity('orc', 55, 3, engine),
+    new EnemyEntity('orc', 60, 14, engine),
+    // Patrolling road orc near east shore
+    new EnemyEntity('orc', 26, 22, engine),
+
+    // Elven Barrow Ruins (West: -52, -8)
+    new EnemyEntity('wight', -45, -6, engine),
+    new EnemyEntity('wight', -55, -13, engine),
+    new EnemyEntity('wight', -50, 0, engine),
+
+    // Ancient Waystone Circle (North-West: -34, -56)
+    new EnemyEntity('wight', -30, -50, engine),
+    new EnemyEntity('orc', -39, -59, engine),
+
+    // Watchtower of Caras-Vael Guardian (North: 0, -72)
+    new EnemyEntity('golem', 0, -59, engine),
+
+    // Soaring Elder Fell-Drake Vaeloryx above the Vale!
+    new EnemyEntity('drake', 0, -35, engine),
+  ];
+  return list;
+}

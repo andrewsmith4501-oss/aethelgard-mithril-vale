@@ -1,0 +1,18 @@
+# Unreal Engine 5 generated folders
+ue5-project/Binaries/
+ue5-project/Build/
+ue5-project/DerivedDataCache/
+ue5-project/Intermediate/
+ue5-project/Saved/
+ue5-project/.vs/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
