@@ -8,8 +8,57 @@ export class MagicAndVFXSystem {
     this.projectiles = [];
     this.particles = [];
     this.shockwaves = [];
+    this.lightningBolts = [];
+    this.firePools = [];
 
     this.particleGeo = new THREE.DodecahedronGeometry(0.11, 0);
+  }
+
+  // Jagged 3D Chain Lightning Bolt ("Storm of Manwë")
+  spawnLightningArc(startPos, endPos, colorHex = 0x8ef7ff) {
+    const segs = 9;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const p = new THREE.Vector3().lerpVectors(startPos, endPos, t);
+      if (i > 0 && i < segs) {
+        const jitter = 0.65 * Math.sin(t * Math.PI);
+        p.x += (Math.random() - 0.5) * jitter;
+        p.y += (Math.random() - 0.5) * jitter;
+        p.z += (Math.random() - 0.5) * jitter;
+      }
+      pts.push(p);
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 1.0 });
+    const line = new THREE.Line(geo, mat);
+    this.scene.add(line);
+
+    const light = new THREE.PointLight(colorHex, 14, 18, 1.5);
+    light.position.copy(endPos);
+    this.scene.add(light);
+
+    this.lightningBolts.push({ line, light, life: 0.24, maxLife: 0.24 });
+    this.spawnBurst(endPos, colorHex, 14, 11, 0.35, 0.9);
+  }
+
+  // Persistent dragonfire / explosion scorch pool on the ground
+  spawnGroundFirePool(pos, radius = 3.2, duration = 5.0) {
+    const gy = getTerrainHeight(pos.x, pos.z);
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(radius, 14),
+      new THREE.MeshBasicMaterial({
+        color: 0xff6b1a,
+        transparent: true,
+        opacity: 0.52,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(pos.x, gy + 0.14, pos.z);
+    this.scene.add(disc);
+    this.firePools.push({ mesh: disc, pos: new THREE.Vector3(pos.x, gy, pos.z), radius, life: duration, tick: 0 });
   }
 
   spawnBurst(pos, colorHex, count = 14, speed = 7, life = 0.55, scale = 1.0) {
@@ -189,6 +238,7 @@ export class MagicAndVFXSystem {
           onHitPlayer(p.damage, p.spell.color === 0xff6622 ? 'fire' : 'arcane');
         } else if (impacted) {
           this.spawnBurst(pos, p.spell.color, 10, 7, 0.4, 0.9);
+          if (p.spell.color === 0xff6622) this.spawnGroundFirePool(pos, 3.0, 4.5);
         }
       }
 
@@ -223,6 +273,40 @@ export class MagicAndVFXSystem {
       if (pt.life <= 0) {
         this.scene.remove(pt.mesh);
         this.particles.splice(i, 1);
+      }
+    }
+
+    // Update Chain Lightning arcs
+    for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
+      const b = this.lightningBolts[i];
+      b.life -= dt;
+      const ratio = Math.max(0, b.life / b.maxLife);
+      b.line.material.opacity = ratio;
+      b.light.intensity = 14 * ratio;
+      if (b.life <= 0) {
+        this.scene.remove(b.line);
+        this.scene.remove(b.light);
+        b.line.geometry.dispose();
+        this.lightningBolts.splice(i, 1);
+      }
+    }
+
+    // Update Dragonfire ground hazard pools
+    for (let i = this.firePools.length - 1; i >= 0; i--) {
+      const fp = this.firePools[i];
+      fp.life -= dt;
+      fp.tick += dt;
+      fp.mesh.material.opacity = Math.min(0.55, fp.life * 0.22);
+      if (fp.tick >= 0.45) {
+        fp.tick = 0;
+        this.spawnBurst(fp.pos.clone().add(new THREE.Vector3(0, 0.3, 0)), 0xff8822, 3, 4, 0.35, 0.7);
+        if (Math.hypot(playerPos.x - fp.pos.x, playerPos.z - fp.pos.z) < fp.radius) {
+          onHitPlayer(6, 'fire');
+        }
+      }
+      if (fp.life <= 0) {
+        this.scene.remove(fp.mesh);
+        this.firePools.splice(i, 1);
       }
     }
   }

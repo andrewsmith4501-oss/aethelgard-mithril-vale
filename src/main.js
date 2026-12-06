@@ -3,7 +3,7 @@ import { GameEngine } from './engine/renderer.js';
 import { FantasyAudioEngine } from './engine/audio.js';
 import { buildTerrain, getTerrainHeight, getSurfaceType, LANDMARKS, WORLD_RADIUS, WATER_LEVEL } from './world/terrain.js';
 import { buildWorldStructures } from './world/structures.js';
-import { FirstPersonViewmodel, SPELLS } from './combat/viewmodel.js';
+import { FirstPersonViewmodel, SPELLS, WEAPONS } from './combat/viewmodel.js';
 import { MagicAndVFXSystem } from './combat/magic.js';
 import { spawnValeEnemies } from './entities/enemies.js';
 import { buildInteractables } from './entities/interactables.js';
@@ -76,10 +76,15 @@ const player = {
   critChance: 0.14,
 
   activeSpell: 0,
+  activeWeapon: 0,
   spellCd: 0,
   meleeCd: 0,
   shoutCd: 0,
   shoutMaxCd: 11,
+  dodgeCd: 0,
+  dodgeTimer: 0,
+  dodgeDir: new THREE.Vector3(),
+  hitstopTimer: 0,
   camShake: 0,
   footstepDist: 0,
   dead: false,
@@ -136,9 +141,50 @@ const mpVal = document.getElementById('mp-val');
 const spVal = document.getElementById('sp-val');
 const shoutFill = document.getElementById('shout-cooldown-fill');
 const shoutStatus = document.getElementById('shout-status');
+const hudWeapon = document.getElementById('hud-weapon');
 const hudLevel = document.getElementById('hud-level');
 const hudGold = document.getElementById('hud-gold');
 const hudPotions = document.getElementById('hud-potions');
+const floatingDmgLayer = document.getElementById('floating-dmg-layer');
+
+function spawnFloatingDamage(worldPos, text, kind = '') {
+  if (!floatingDmgLayer) return;
+  const proj = worldPos.clone().project(engine.camera);
+  if (proj.z > 1) return;
+  const x = (proj.x * 0.5 + 0.5) * window.innerWidth;
+  const y = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+  const el = document.createElement('div');
+  el.className = `dmg-pop ${kind}`;
+  el.style.left = `${x + (Math.random() - 0.5) * 24}px`;
+  el.style.top = `${y - 12}px`;
+  el.textContent = text;
+  floatingDmgLayer.appendChild(el);
+  setTimeout(() => el.remove(), 900);
+}
+
+function cycleWeapon() {
+  player.activeWeapon = (player.activeWeapon + 1) % WEAPONS.length;
+  viewmodel.setWeapon(player.activeWeapon);
+  const w = WEAPONS[player.activeWeapon];
+  if (hudWeapon) hudWeapon.textContent = `[R] ${w.name}`;
+  audio.playSwordSwing(false);
+  pushFeed(`Equipped ${w.name} (${w.tag})`);
+}
+
+function performDodge() {
+  if (player.dodgeCd > 0 || player.sp < 18) return;
+  player.sp -= 18;
+  player.dodgeCd = 0.85;
+  player.dodgeTimer = 0.24;
+  const moveFwd = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0) + (touchMove.active ? touchMove.y : 0);
+  const moveRight = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0) + (touchMove.active ? touchMove.x : 0);
+  const forwardFlat = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const rightFlat = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+  player.dodgeDir.set(0, 0, 0).addScaledVector(forwardFlat, moveFwd).addScaledVector(rightFlat, moveRight);
+  if (player.dodgeDir.lengthSq() < 0.01) player.dodgeDir.copy(forwardFlat);
+  player.dodgeDir.normalize();
+  audio.playDodgeWhoosh();
+}
 
 const damageFlash = document.getElementById('damage-flash');
 const healFlash = document.getElementById('heal-flash');
@@ -237,16 +283,17 @@ function updateQuestTracker() {
 // =========================================================================
 function performMeleeStrike(heavy = false) {
   if (player.meleeCd > 0 || viewmodel.isBlocking) return;
+  const w = WEAPONS[player.activeWeapon];
   const spCost = heavy ? 24 : 9;
   if (heavy && player.sp < 18) heavy = false;
   player.sp = Math.max(0, player.sp - spCost);
-  player.meleeCd = heavy ? 0.52 : 0.34;
+  player.meleeCd = heavy ? w.heavyTime + 0.08 : w.swingTime + 0.05;
   viewmodel.triggerSwing(heavy);
-  audio.playSwordSwing(heavy);
+  audio.playSwordSwing(heavy || w.id === 'axe');
 
   // Forward arc melee hit detection
   const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(engine.camera.quaternion).normalize();
-  const range = heavy ? 4.4 : 3.6;
+  const range = heavy ? w.reach + 0.8 : w.reach;
 
   let hitAny = false;
   for (const e of enemies) {
@@ -255,24 +302,26 @@ function performMeleeStrike(heavy = false) {
     const dist = toE.length();
     if (dist <= range + e.hitRadius) {
       const dot = forward.dot(toE.clone().normalize());
-      if (dot > 0.52) {
+      if (dot > (w.id === 'axe' ? 0.40 : 0.52)) {
         hitAny = true;
         // D&D d20 critical roll
         const d20 = Math.floor(Math.random() * 20) + 1;
         const isCrit = d20 === 20 || Math.random() < player.critChance;
-        const baseDmg = (heavy ? 38 : 22) * player.bladeMult * (e.state === 'stagger' ? 1.35 : 1.0);
+        const baseDmg = (heavy ? 38 : 22) * player.bladeMult * w.dmgMult * (e.state === 'stagger' ? 1.35 : 1.0);
         const dmg = Math.round(baseDmg * (isCrit ? 1.75 : 1.0));
 
-        const killed = e.takeDamage(dmg, 'steel', forward, heavy ? 13 : 6);
+        const killed = e.takeDamage(dmg, 'steel', forward, heavy ? w.knock + 7 : w.knock);
         magic.spawnBurst(e.getHitCenter(), isCrit ? 0xffd25a : 0xdce8ff, isCrit ? 18 : 10, 8, 0.38, 0.9);
         audio.playSwordHit(isCrit);
         flashHitMarker(isCrit);
-        player.camShake = Math.max(player.camShake, heavy || isCrit ? 0.2 : 0.08);
+        spawnFloatingDamage(e.getHitCenter(), isCrit ? `CRIT ${dmg}!` : `${dmg}`, isCrit ? 'crit' : '');
+        player.camShake = Math.max(player.camShake, heavy || isCrit ? 0.24 : 0.1);
+        if (isCrit || heavy) player.hitstopTimer = 0.042;
 
         if (isCrit) {
-          pushFeed(`NAT 20 CRIT! ${heavy ? 'Power Cleave' : 'Longsword'} deals ${dmg} to ${e.name}`, 'crit');
+          pushFeed(`NAT 20 CRIT! ${w.name} deals ${dmg} to ${e.name}`, 'crit');
         } else {
-          pushFeed(`${heavy ? 'Power Cleave' : 'Slash'} deals ${dmg} to ${e.name}`);
+          pushFeed(`${heavy ? 'Power Cleave' : w.name} deals ${dmg} to ${e.name}`);
         }
         if (killed) onEnemyKilled(e);
       }
@@ -283,19 +332,23 @@ function performMeleeStrike(heavy = false) {
 
 function performSpellCast() {
   if (player.spellCd > 0) return;
+  const w = WEAPONS[player.activeWeapon];
   const sp = SPELLS[player.activeSpell];
-  if (player.mp < sp.cost) {
+  const actualCost = Math.round(sp.cost * w.mpCostMult);
+  if (player.mp < actualCost) {
     pushFeed('Not enough Magicka!', 'danger');
     return;
   }
 
-  player.mp -= sp.cost;
+  player.mp -= actualCost;
   player.spellCd = sp.cooldown;
   viewmodel.triggerCast();
   audio.playSpellCast(sp.id);
 
+  const totalSpellMult = player.spellMult * w.spellBonus;
+
   if (sp.id === 'heal') {
-    const amt = Math.round(sp.heal * player.spellMult);
+    const amt = Math.round(sp.heal * totalSpellMult);
     player.hp = Math.min(player.maxHp, player.hp + amt);
     healFlash.style.opacity = '1';
     setTimeout(() => { healFlash.style.opacity = '0'; }, 320);
@@ -306,7 +359,58 @@ function performSpellCast() {
 
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(engine.camera.quaternion).normalize();
   const muzzle = viewmodel.getSpellMuzzleWorldPos();
-  magic.spawnSpellProjectile(player.activeSpell, muzzle, dir, player.spellMult, 'player');
+
+  // Instant Chain Lightning ("Storm of Manwë") arcing across up to 3 enemies!
+  if (sp.id === 'lightning') {
+    let firstTarget = null;
+    let bestScore = -Infinity;
+    for (const e of enemies) {
+      if (e.dead) continue;
+      const toE = e.getHitCenter().sub(player.pos);
+      const dist = toE.length();
+      if (dist > 44) continue;
+      const dot = dir.dot(toE.clone().normalize());
+      if (dot > 0.72) {
+        const score = dot * 30 - dist * 0.4;
+        if (score > bestScore) { bestScore = score; firstTarget = e; }
+      }
+    }
+    if (!firstTarget) {
+      const endPt = muzzle.clone().addScaledVector(dir, 28);
+      magic.spawnLightningArc(muzzle, endPt, sp.color);
+      return;
+    }
+    const hitSet = [firstTarget];
+    let lastPt = muzzle;
+    let cur = firstTarget;
+    for (let jump = 0; jump < 3 && cur; jump++) {
+      const hitPos = cur.getHitCenter();
+      magic.spawnLightningArc(lastPt, hitPos, sp.color);
+      const dmg = Math.round(sp.damage * totalSpellMult * (jump === 0 ? 1.0 : 0.72));
+      const killed = cur.takeDamage(dmg, 'lightning', dir, 7);
+      cur.stagger(0.55);
+      flashHitMarker(jump === 0);
+      spawnFloatingDamage(hitPos, `⚡ ${dmg}`, 'magic');
+      pushFeed(`Storm of Manwë zaps ${cur.name} for ${dmg}`, 'crit');
+      if (killed) onEnemyKilled(cur);
+
+      // Find next chain target within 14m
+      lastPt = hitPos;
+      let nextTarget = null;
+      let minJumpDist = 14.5;
+      for (const cand of enemies) {
+        if (cand.dead || hitSet.includes(cand)) continue;
+        const d = cand.getHitCenter().distanceTo(hitPos);
+        if (d < minJumpDist) { minJumpDist = d; nextTarget = cand; }
+      }
+      if (nextTarget) hitSet.push(nextTarget);
+      cur = nextTarget;
+    }
+    player.camShake = Math.max(player.camShake, 0.22);
+    return;
+  }
+
+  magic.spawnSpellProjectile(player.activeSpell, muzzle, dir, totalSpellMult, 'player');
 }
 
 function performDragonShout() {
@@ -353,13 +457,15 @@ function onEnemyKilled(e) {
 }
 
 function onPlayerDamaged(attacker, amount) {
-  if (player.dead) return;
+  if (player.dead || player.dodgeTimer > 0) return; // Dodge i-frames!
   // Check Skyrim-style Timed Parry / Block!
   if (viewmodel.isBlocking && attacker && !attacker.isFlying) {
     if (viewmodel.blockTime <= 0.42) {
       // PERFECT PARRY!
       audio.playParryClang(true);
       attacker.stagger(2.2);
+      player.hitstopTimer = 0.05;
+      spawnFloatingDamage(attacker.getHitCenter(), 'PARRY!', 'crit');
       magic.spawnBurst(player.pos.clone().add(new THREE.Vector3(0, -0.2, 0)), 0xffe484, 18, 9, 0.4, 1.0);
       pushFeed(`PERFECT PARRY! ${attacker.name} staggered!`, 'crit');
       player.camShake = 0.16;
@@ -784,17 +890,15 @@ document.querySelectorAll('.spell-slot').forEach((slot, idx) => {
 
   bindTap('mbtn-spell', () => performSpellCast());
   bindTap('mbtn-shout', () => performDragonShout());
-  bindTap('mbtn-jump', () => {
-    if (player.isGrounded && player.sp >= 8) {
-      player.vel.y = 8.4;
-      player.isGrounded = false;
-      player.sp -= 8;
-    }
-  });
+  bindTap('mbtn-jump', () => performDodge());
   bindTap('mbtn-interact', () => { if (currentNearestInteractable) interactWith(currentNearestInteractable); });
   bindTap('mbtn-grimoire', () => { if (activeModal === 'grimoire') closeModals(); else if (!activeModal) openGrimoire(); });
+  bindTap('mbtn-weapon', () => cycleWeapon());
   bindTap('mbtn-potion', () => drinkPotion());
-  bindTap('mbtn-time', () => { engine.advanceTime(3.0); pushFeed(`Passed 3 hours — ${engine.getTimeLabel()}`); });
+  bindTap('mbtn-weather', () => {
+    const w = engine.cycleWeather();
+    pushFeed(`Weather shifted: ${w.toUpperCase()}`);
+  });
 
   const mParry = document.getElementById('mbtn-parry');
   if (mParry) {
@@ -856,9 +960,16 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Digit2') selectSpell(1);
   if (e.code === 'Digit3') selectSpell(2);
   if (e.code === 'Digit4') selectSpell(3);
+  if (e.code === 'Digit5') selectSpell(4);
+  if (e.code === 'KeyR') cycleWeapon();
+  if (e.code === 'KeyC' || e.code === 'AltLeft') performDodge();
   if (e.code === 'KeyQ') performDragonShout();
   if (e.code === 'KeyH') drinkPotion();
   if (e.code === 'KeyF') viewmodel.isBlocking = true;
+  if (e.code === 'KeyV') {
+    const w = engine.cycleWeather();
+    pushFeed(`Weather shifted: ${w.toUpperCase()}`);
+  }
   if (e.code === 'KeyT') {
     engine.advanceTime(3.0);
     pushFeed(`Passed 3 hours — ${engine.getTimeLabel()}`);
@@ -945,9 +1056,20 @@ function animate(now) {
   }
 
   viewmodel.root.visible = true;
+  if (player.hitstopTimer > 0) {
+    player.hitstopTimer -= dt;
+    engine.render();
+    return;
+  }
   const simActive = !activeModal && !player.dead;
 
   if (simActive) {
+    if (player.dodgeCd > 0) player.dodgeCd = Math.max(0, player.dodgeCd - dt);
+    if (player.dodgeTimer > 0) {
+      player.dodgeTimer = Math.max(0, player.dodgeTimer - dt);
+      player.pos.x += player.dodgeDir.x * 19.5 * dt;
+      player.pos.z += player.dodgeDir.z * 19.5 * dt;
+    }
     // Player Movement (Keyboard WASD + Mobile Virtual Joystick)
     const moveFwd = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0) + (touchMove.active ? touchMove.y : 0);
     const moveRight = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0) + (touchMove.active ? touchMove.x : 0);
@@ -1074,6 +1196,7 @@ function animate(now) {
       (enemy, dmg, elem, dir) => {
         const killed = enemy.takeDamage(Math.round(dmg), elem, dir, elem === 'arcane' ? 8 : 5);
         flashHitMarker(false);
+        spawnFloatingDamage(enemy.getHitCenter(), `${Math.round(dmg)}`, 'magic');
         pushFeed(`${elem.toUpperCase()} spell deals ${Math.round(dmg)} to ${enemy.name}`);
         if (killed) onEnemyKilled(enemy);
       },
@@ -1133,7 +1256,7 @@ function animate(now) {
   }
 
   // World & Atmosphere Visuals always tick smoothly
-  engine.updateAtmosphere(dt, elapsed, player.pos);
+  engine.updateAtmosphere(dt, elapsed, player.pos, () => audio.playThunderRumble());
   terrain.updateWater(elapsed, engine.sky.material.uniforms.uSunDir.value, engine.sky.material.uniforms.uHorizonColor.value);
   structures.update(dt, elapsed);
   interactables.update(dt, elapsed);

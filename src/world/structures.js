@@ -407,19 +407,23 @@ export function buildWorldStructures(engine) {
     const treeCount = 260;
     const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 4.4, 7);
     trunkGeo.translate(0, 2.2, 0);
-    const foliage1Geo = new THREE.ConeGeometry(2.5, 5.4, 7);
-    foliage1Geo.translate(0, 5.6, 0);
-    const foliage2Geo = new THREE.ConeGeometry(1.85, 4.4, 7);
-    foliage2Geo.translate(0, 8.2, 0);
+    const foliage1Geo = new THREE.ConeGeometry(2.6, 5.0, 7);
+    foliage1Geo.translate(0, 5.2, 0);
+    const foliage2Geo = new THREE.ConeGeometry(1.95, 4.4, 7);
+    foliage2Geo.translate(0, 7.6, 0);
+    const foliage3Geo = new THREE.ConeGeometry(1.25, 3.6, 7);
+    foliage3Geo.translate(0, 9.8, 0);
 
-    const pineLeafMat = new THREE.MeshStandardMaterial({ color: 0x1e3824, roughness: 0.88 });
-    const pineLeafTopMat = new THREE.MeshStandardMaterial({ color: 0x26472c, roughness: 0.86 });
+    const pineLeafMat = new THREE.MeshStandardMaterial({ color: 0x1b3622, roughness: 0.88 });
+    const pineLeafMidMat = new THREE.MeshStandardMaterial({ color: 0x24472b, roughness: 0.86 });
+    const pineLeafTopMat = new THREE.MeshStandardMaterial({ color: 0x365b3d, roughness: 0.82 });
 
     const trunks = new THREE.InstancedMesh(trunkGeo, barkMat, treeCount);
     const leaves1 = new THREE.InstancedMesh(foliage1Geo, pineLeafMat, treeCount);
-    const leaves2 = new THREE.InstancedMesh(foliage2Geo, pineLeafTopMat, treeCount);
-    trunks.castShadow = leaves1.castShadow = leaves2.castShadow = true;
-    leaves1.receiveShadow = leaves2.receiveShadow = true;
+    const leaves2 = new THREE.InstancedMesh(foliage2Geo, pineLeafMidMat, treeCount);
+    const leaves3 = new THREE.InstancedMesh(foliage3Geo, pineLeafTopMat, treeCount);
+    trunks.castShadow = leaves1.castShadow = leaves2.castShadow = leaves3.castShadow = true;
+    leaves1.receiveShadow = leaves2.receiveShadow = leaves3.receiveShadow = true;
 
     const dummy = new THREE.Object3D();
     let placed = 0;
@@ -456,11 +460,12 @@ export function buildWorldStructures(engine) {
       trunks.setMatrixAt(placed, dummy.matrix);
       leaves1.setMatrixAt(placed, dummy.matrix);
       leaves2.setMatrixAt(placed, dummy.matrix);
+      leaves3.setMatrixAt(placed, dummy.matrix);
       if (placed % 2 === 0) addCollider(x, z, 0.55 * scale);
       placed++;
     }
-    trunks.count = leaves1.count = leaves2.count = placed;
-    scene.add(trunks, leaves1, leaves2);
+    trunks.count = leaves1.count = leaves2.count = leaves3.count = placed;
+    scene.add(trunks, leaves1, leaves2, leaves3);
 
     // Craggy Granite Boulders scattered across hills and shoreline
     const rockCount = 95;
@@ -541,6 +546,160 @@ export function buildWorldStructures(engine) {
   const motes = new THREE.Points(moteGeo, moteMat);
   scene.add(motes);
 
+  // =========================================================================
+  // 8. WIND-SWAYING ALPINE GRASS & HEATHER MEADOW (2,200 Instanced Blades)
+  // =========================================================================
+  const grassUniforms = { uTime: { value: 0 } };
+  {
+    const grassCount = 2200;
+    const bladeGeo = new THREE.ConeGeometry(0.14, 0.85, 3);
+    bladeGeo.translate(0, 0.42, 0);
+    const grassMat = new THREE.MeshStandardMaterial({
+      color: 0x4f753d,
+      roughness: 0.88,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    grassMat.onBeforeCompile = shader => {
+      shader.uniforms.uTime = grassUniforms.uTime;
+      shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+        #include <begin_vertex>
+        vec4 wInst = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        float sway = sin(uTime * 2.2 + wInst.x * 0.25 + wInst.z * 0.21) * 0.16 * clamp(position.y, 0.0, 1.0);
+        transformed.x += sway;
+        transformed.z += sway * 0.55;
+        `
+      );
+    };
+
+    const grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, grassCount);
+    grassMesh.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+    const gCol = new THREE.Color();
+    let gPlaced = 0;
+    let gSeed = 4242;
+    const grand = () => {
+      gSeed = (gSeed * 16807) % 2147483647;
+      return (gSeed - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < 4200 && gPlaced < grassCount; i++) {
+      const a = grand() * Math.PI * 2;
+      const r = 4 + grand() * 82;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r + 10;
+      const y = getTerrainHeight(x, z);
+      if (y < WATER_LEVEL + 0.55 || y > 13.5) continue;
+      if (Math.hypot(x + 52, z + 8) < 12) continue;
+
+      dummy.position.set(x, y - 0.04, z);
+      dummy.rotation.set((grand() - 0.5) * 0.25, grand() * Math.PI * 2, (grand() - 0.5) * 0.25);
+      dummy.scale.set(0.8 + grand() * 1.1, 0.65 + grand() * 1.15, 0.8 + grand() * 1.1);
+      dummy.updateMatrix();
+      grassMesh.setMatrixAt(gPlaced, dummy.matrix);
+
+      // Golden-green alpine heather tint variation
+      gCol.setHSL(0.24 + (grand() - 0.5) * 0.09, 0.36 + grand() * 0.18, 0.24 + grand() * 0.14);
+      grassMesh.setColorAt(gPlaced, gCol);
+      gPlaced++;
+    }
+    grassMesh.count = gPlaced;
+    if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+    scene.add(grassMesh);
+  }
+
+  // =========================================================================
+  // 9. CARVED ELVEN ARCHED STONE BRIDGE (Crossing South-East River Outlet)
+  // =========================================================================
+  {
+    const bx = 14, bz = 34;
+    const by = Math.max(getTerrainHeight(bx, bz), WATER_LEVEL + 0.4);
+    const bridge = new THREE.Group();
+    bridge.position.set(bx, by, bz);
+    bridge.rotation.y = 0.22;
+
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.55, 3.8), elvenStoneMat);
+    deck.position.y = 1.2;
+    deck.receiveShadow = true;
+    deck.castShadow = true;
+    bridge.add(deck);
+
+    for (const side of [-1, 1]) {
+      const parapet = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.95, 0.36), elvenStoneMat);
+      parapet.position.set(0, 1.85, side * 1.75);
+      parapet.castShadow = true;
+      bridge.add(parapet);
+
+      // Carved Mithril Bridge Lantern Posts
+      for (const endX of [-5.2, 5.2]) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.2, 0.55), elvenStoneMat);
+        pillar.position.set(endX, 2.35, side * 1.75);
+        bridge.add(pillar);
+        if (side === -1) {
+          const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), runeGlowGold);
+          lantern.position.set(endX, 3.65, side * 1.75);
+          bridge.add(lantern);
+        }
+      }
+    }
+    scene.add(bridge);
+  }
+
+  // =========================================================================
+  // 10. WHEELING HIGHLAND EAGLES / RAVENS OVER CARAS-VAEL
+  // =========================================================================
+  const birds = [];
+  {
+    const birdMat = new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.85, side: THREE.DoubleSide });
+    const wingGeo = new THREE.PlaneGeometry(1.1, 0.42);
+    wingGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 9; i++) {
+      const b = new THREE.Group();
+      const lw = new THREE.Mesh(wingGeo, birdMat);
+      lw.position.x = -0.55;
+      const rw = new THREE.Mesh(wingGeo, birdMat);
+      rw.position.x = 0.55;
+      b.add(lw, rw);
+      scene.add(b);
+      birds.push({
+        grp: b, lw, rw,
+        angle: (i / 9) * Math.PI * 2,
+        radius: 18 + (i % 4) * 11,
+        height: 24 + (i % 3) * 8,
+        speed: 0.28 + (i % 3) * 0.08,
+        cx: (i % 2 === 0) ? 0 : -26,
+        cz: (i % 2 === 0) ? -45 : 6,
+      });
+    }
+  }
+
+  // =========================================================================
+  // 11. DRIFTING LAKE MIST WISPS OVER MIRROR-MERE LAKE
+  // =========================================================================
+  const mistWisps = [];
+  {
+    const mistMat = new THREE.MeshBasicMaterial({
+      color: 0xdcebf7,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mistGeo = new THREE.CircleGeometry(7.5, 16);
+    mistGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 8; i++) {
+      const m = new THREE.Mesh(mistGeo, mistMat);
+      const a = (i / 8) * Math.PI * 2;
+      m.position.set(Math.cos(a) * 14, WATER_LEVEL + 0.55 + (i % 2) * 0.35, 12 + Math.sin(a) * 14);
+      m.scale.set(1.2 + (i % 3) * 0.4, 1, 0.8 + (i % 2) * 0.5);
+      scene.add(m);
+      mistWisps.push({ mesh: m, angle: a, rad: 10 + (i % 3) * 5 });
+    }
+  }
+
   return {
     colliders,
     beaconState,
@@ -574,6 +733,25 @@ export function buildWorldStructures(engine) {
       // Gently drift motes upward & sway
       motes.rotation.y += dt * 0.012;
       moteMat.opacity = 0.45 + 0.35 * Math.sin(elapsed * 1.4);
+      grassUniforms.uTime.value = elapsed;
+
+      // Animate wheeling eagles & lake mist
+      for (const b of birds) {
+        b.angle += dt * b.speed;
+        const nx = b.cx + Math.cos(b.angle) * b.radius;
+        const nz = b.cz + Math.sin(b.angle) * b.radius;
+        const ny = b.height + Math.sin(elapsed * 1.1 + b.angle) * 2.2;
+        b.grp.lookAt(nx, ny, nz);
+        b.grp.position.set(nx, ny, nz);
+        const flap = Math.sin(elapsed * 6.5 + b.angle * 3) * 0.45;
+        b.lw.rotation.z = flap;
+        b.rw.rotation.z = -flap;
+      }
+      for (const w of mistWisps) {
+        w.angle += dt * 0.05;
+        w.mesh.position.x = Math.cos(w.angle) * w.rad;
+        w.mesh.position.z = 12 + Math.sin(w.angle) * w.rad;
+      }
     },
   };
 }

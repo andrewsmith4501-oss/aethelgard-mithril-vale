@@ -80,15 +80,16 @@
       <div class="controls-strip">
         <span><b>WASD</b> Move</span>
         <span><b>Shift</b> Sprint</span>
-        <span><b>Space</b> Jump</span>
-        <span><b>LMB</b> Sword (Hold: Heavy)</span>
-        <span><b>RMB</b> Cast Spell</span>
-        <span><b>F</b> Parry / Block</span>
-        <span><b>1-4</b> Spells</span>
+        <span><b>C</b> Dodge</span>
+        <span><b>LMB</b> Attack (Hold: Heavy)</span>
+        <span><b>RMB</b> Spell</span>
+        <span><b>R</b> Switch Weapon</span>
+        <span><b>F</b> Parry</span>
+        <span><b>1-5</b> Spells</span>
         <span><b>Q</b> Dragon Shout</span>
-        <span><b>E</b> Interact</span>
-        <span><b>Tab</b> Grimoire / Stats</span>
-        <span><b>T</b> Pass Time</span>
+        <span><b>V</b> Weather</span>
+        <span><b>T</b> Time</span>
+        <span><b>Tab</b> Grimoire</span>
       </div>
     </div>
   </div>
@@ -145,6 +146,9 @@
       <span id="interact-text">Examine Lore Stone</span>
     </div>
 
+    <!-- Floating 3D World-Space Damage Numbers -->
+    <div id="floating-dmg-layer"></div>
+
     <!-- Floating d20 Combat / Notification Log -->
     <div id="combat-feed"></div>
 
@@ -169,6 +173,11 @@
         <span class="slot-key">4</span>
         <span class="slot-icon heal">✧</span>
         <span class="slot-name">Valar's Grace</span>
+      </div>
+      <div class="spell-slot" data-spell="4">
+        <span class="slot-key">5</span>
+        <span class="slot-icon lightning">⚡</span>
+        <span class="slot-name">Storm of Manwë</span>
       </div>
     </div>
 
@@ -199,6 +208,7 @@
         <div class="shout-ring-bg"><div id="shout-cooldown-fill"></div></div>
       </div>
       <div id="level-pill">
+        <span id="hud-weapon" title="Press R to switch weapon">[R] Narsil's Echo</span>
         <span id="hud-level">LV 1</span>
         <span id="hud-gold">25 GP</span>
         <span id="hud-potions" title="Press H to drink Health Potion">[H] 2 Potions</span>
@@ -216,13 +226,14 @@
         <button id="mbtn-shout" class="mbtn mbtn-shout">SHOUT</button>
         <button id="mbtn-parry" class="mbtn mbtn-parry">PARRY</button>
         <button id="mbtn-spell" class="mbtn mbtn-spell">SPELL</button>
-        <button id="mbtn-sword" class="mbtn mbtn-sword">SWORD</button>
-        <button id="mbtn-jump" class="mbtn mbtn-jump">JUMP</button>
+        <button id="mbtn-sword" class="mbtn mbtn-sword">ATTACK</button>
+        <button id="mbtn-jump" class="mbtn mbtn-jump">DODGE</button>
       </div>
       <div id="mobile-top-buttons">
         <button id="mbtn-grimoire" class="mbtn-mini">GRIMOIRE</button>
+        <button id="mbtn-weapon" class="mbtn-mini">WEAPON</button>
         <button id="mbtn-potion" class="mbtn-mini">POTION</button>
-        <button id="mbtn-time" class="mbtn-mini">TIME</button>
+        <button id="mbtn-weather" class="mbtn-mini">WEATHER</button>
       </div>
     </div>
   </div>

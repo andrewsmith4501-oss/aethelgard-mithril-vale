@@ -365,9 +365,77 @@ export class GameEngine {
 
     // Time of day in hours (0-24), starts at crisp golden morning (9.0)
     this.timeOfDay = 9.0;
-    this.daySpeed = 0.065; // hours per second
+    this.daySpeed = 0.055; // hours per second
+
+    // Dynamic AAA Weather System: 'clear' | 'mist' | 'storm'
+    this.weatherModes = ['clear', 'mist', 'storm'];
+    this.weatherIndex = 0;
+    this.weather = 'clear';
+    this.stormFactor = 0;
+    this.mistFactor = 0;
+    this.lightningFlash = 0;
+    this.lightningTimer = 7;
+
+    // Lightning directional flash light
+    this.lightningLight = new THREE.DirectionalLight(0xcbe6ff, 0);
+    this.lightningLight.position.set(-40, 90, -50);
+    this.scene.add(this.lightningLight);
+
+    // Volumetric Sun Shafts (God Rays) & Falling Weather Particles (Rain/Snow)
+    this._buildAtmosphereEffects();
 
     window.addEventListener('resize', () => this.onResize());
+  }
+
+  cycleWeather() {
+    this.weatherIndex = (this.weatherIndex + 1) % this.weatherModes.length;
+    this.weather = this.weatherModes[this.weatherIndex];
+    return this.weather;
+  }
+
+  _buildAtmosphereEffects() {
+    // Volumetric God-Ray light shafts streaming across the valley
+    this.godRayGroup = new THREE.Group();
+    const rayGeo = new THREE.ConeGeometry(8.5, 62, 12, 1, true);
+    this.godRayMat = new THREE.MeshBasicMaterial({
+      color: 0xffe9b5,
+      transparent: true,
+      opacity: 0.055,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const rayOffsets = [
+      [-18, 22, -24], [14, 24, -42], [-42, 20, -10], [34, 21, 6], [0, 28, -68],
+    ];
+    for (const [rx, ry, rz] of rayOffsets) {
+      const ray = new THREE.Mesh(rayGeo, this.godRayMat);
+      ray.position.set(rx, ry, rz);
+      ray.rotation.z = 0.34;
+      ray.rotation.x = -0.22;
+      this.godRayGroup.add(ray);
+    }
+    this.scene.add(this.godRayGroup);
+
+    // Falling Alpine Snow / Storm Rain Particle Curtain around player
+    const count = 900;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 76;
+      positions[i * 3 + 1] = Math.random() * 34;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 76;
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.weatherParticleMat = new THREE.PointsMaterial({
+      color: 0xd8ecff,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.35,
+      depthWrite: false,
+    });
+    this.weatherParticles = new THREE.Points(pGeo, this.weatherParticleMat);
+    this.scene.add(this.weatherParticles);
   }
 
   _setupEnvironmentMap() {
@@ -426,12 +494,18 @@ export class GameEngine {
     return `${hh}:${mm} · ${phase}`;
   }
 
-  updateAtmosphere(dt, elapsed, playerPos) {
+  updateAtmosphere(dt, elapsed, playerPos, onThunder = null) {
     this.timeOfDay = (this.timeOfDay + dt * this.daySpeed) % 24;
     // Map timeOfDay (6 = sunrise, 12 = zenith, 18 = sunset) to sun angle
     const angle = ((this.timeOfDay - 6) / 24) * Math.PI * 2;
     const sunElev = Math.sin(angle);
     const sunAzim = Math.cos(angle);
+
+    // Smoothly transition weather factors
+    const targetStorm = this.weather === 'storm' ? 1 : 0;
+    const targetMist = this.weather === 'mist' ? 1 : 0;
+    this.stormFactor = THREE.MathUtils.lerp(this.stormFactor, targetStorm, Math.min(1, dt * 1.2));
+    this.mistFactor = THREE.MathUtils.lerp(this.mistFactor, targetMist, Math.min(1, dt * 1.2));
 
     const sunDir = new THREE.Vector3(sunAzim * 0.78, sunElev, -0.62).normalize();
     const isNight = sunElev < 0.02;
@@ -444,17 +518,37 @@ export class GameEngine {
     this.sunLight.target.position.copy(playerPos);
     this.sunLight.target.updateMatrixWorld();
 
-    // Sky palette interpolation
+    // Sky palette interpolation (Clear / Dusk / Night / Arcane Storm)
     const dayTop = new THREE.Color(0x1f4b82);
     const dayHor = new THREE.Color(0xbad2e8);
     const duskTop = new THREE.Color(0x2d2448);
     const duskHor = new THREE.Color(0xe6844e);
     const nightTop = new THREE.Color(0x050814);
     const nightHor = new THREE.Color(0x121d33);
+    const stormTop = new THREE.Color(0x121926);
+    const stormHor = new THREE.Color(0x3a4759);
 
-    const topCol = dayTop.clone().lerp(duskTop, duskFactor * 0.85).lerp(nightTop, nightFactor);
-    const horCol = dayHor.clone().lerp(duskHor, duskFactor * 0.92).lerp(nightHor, nightFactor);
+    const topCol = dayTop.clone().lerp(duskTop, duskFactor * 0.85).lerp(nightTop, nightFactor).lerp(stormTop, this.stormFactor * 0.85);
+    const horCol = dayHor.clone().lerp(duskHor, duskFactor * 0.92).lerp(nightHor, nightFactor).lerp(stormHor, this.stormFactor * 0.82);
     const sunCol = new THREE.Color(0xfff4d6).lerp(new THREE.Color(0xff8c42), duskFactor);
+
+    // Storm Lightning Flashes
+    if (this.stormFactor > 0.35) {
+      this.lightningTimer -= dt;
+      if (this.lightningTimer <= 0) {
+        this.lightningTimer = 5.5 + Math.random() * 8.5;
+        this.lightningFlash = 1.0;
+        if (onThunder) onThunder();
+      }
+    }
+    if (this.lightningFlash > 0) {
+      this.lightningFlash = Math.max(0, this.lightningFlash - dt * 3.6);
+    }
+    this.lightningLight.intensity = this.lightningFlash * 8.5;
+    if (this.lightningFlash > 0.1) {
+      topCol.lerp(new THREE.Color(0x9ecaff), this.lightningFlash * 0.45);
+      horCol.lerp(new THREE.Color(0xdcf0ff), this.lightningFlash * 0.45);
+    }
 
     this.sky.position.copy(playerPos);
     this.sky.material.uniforms.uSunDir.value.copy(sunDir);
@@ -464,26 +558,48 @@ export class GameEngine {
     this.sky.material.uniforms.uNightFactor.value = nightFactor;
     this.sky.material.uniforms.uTime.value = elapsed;
 
+    // Volumetric God-Rays visibility (brightest at dawn/morning/dusk in clear air)
+    const rayAlpha = Math.max(0, (1 - nightFactor) * (1 - this.stormFactor * 0.9) * (0.045 + duskFactor * 0.04));
+    this.godRayMat.opacity = rayAlpha;
+    this.godRayMat.color.copy(sunCol);
+
+    // Weather Particles (soft snow flurries in clear/mist, brisk rain streaks in storm)
+    const posAttr = this.weatherParticles.geometry.attributes.position;
+    const fallSpd = this.stormFactor > 0.4 ? 26.0 : 2.1;
+    const windX = this.stormFactor > 0.4 ? 5.5 : 0.7;
+    this.weatherParticles.position.set(playerPos.x, playerPos.y - 6, playerPos.z);
+    for (let i = 0; i < posAttr.count; i++) {
+      let y = posAttr.getY(i) - fallSpd * dt;
+      let x = posAttr.getX(i) + (windX + Math.sin(elapsed + i) * 0.35) * dt;
+      if (y < 0) y += 34;
+      if (x > 38) x -= 76;
+      posAttr.setXYZ(i, x, y, posAttr.getZ(i));
+    }
+    posAttr.needsUpdate = true;
+    this.weatherParticleMat.opacity = 0.22 + this.mistFactor * 0.2 + this.stormFactor * 0.48;
+    this.weatherParticleMat.size = this.stormFactor > 0.4 ? 0.14 : 0.2;
+
     // Directional & Hemisphere intensities
+    const weatherDim = 1 - this.stormFactor * 0.48 - this.mistFactor * 0.16;
     if (isNight) {
       this.sunLight.color.setHex(0x88a8e6);
-      this.sunLight.intensity = 0.65 + (1 - nightFactor) * 0.35;
+      this.sunLight.intensity = (0.65 + (1 - nightFactor) * 0.35) * weatherDim;
       this.hemiLight.color.setHex(0x26395c);
       this.hemiLight.groundColor.setHex(0x10141c);
       this.hemiLight.intensity = 0.55;
       this.scene.fog.color.copy(nightHor);
-      this.scene.fog.density = 0.0052;
+      this.scene.fog.density = 0.0052 + this.mistFactor * 0.0045 + this.stormFactor * 0.0038;
     } else {
       this.sunLight.color.copy(sunCol);
-      this.sunLight.intensity = 1.65 + Math.max(0, sunElev) * 1.45;
+      this.sunLight.intensity = (1.65 + Math.max(0, sunElev) * 1.45) * weatherDim;
       this.hemiLight.color.copy(horCol);
       this.hemiLight.groundColor.setHex(0x3a4830).lerp(new THREE.Color(0x4a3525), duskFactor * 0.5);
-      this.hemiLight.intensity = 0.72 + Math.max(0, sunElev) * 0.25;
+      this.hemiLight.intensity = (0.72 + Math.max(0, sunElev) * 0.25) * (1 - this.stormFactor * 0.2);
       this.scene.fog.color.copy(horCol);
-      this.scene.fog.density = 0.0036 + duskFactor * 0.0012;
+      this.scene.fog.density = 0.0034 + duskFactor * 0.001 + this.mistFactor * 0.0055 + this.stormFactor * 0.0045;
     }
 
-    return { nightFactor, duskFactor, sunElev };
+    return { nightFactor, duskFactor, sunElev, stormFactor: this.stormFactor, weather: this.weather };
   }
 
   render() {
