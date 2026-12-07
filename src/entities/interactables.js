@@ -15,42 +15,88 @@ export function buildInteractables(engine, beaconState) {
     npc.position.set(nx, ny, nz);
     npc.rotation.y = -0.35;
 
-    const cloakMat = new THREE.MeshStandardMaterial({ color: 0x2f3b38, roughness: 0.92 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x5d4a32, roughness: 0.85 });
-    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x4f3a28, roughness: 0.85 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd4ad8a, roughness: 0.8 });
+    const cloakMat = new THREE.MeshStandardMaterial({ map: textures.wood.map, color: 0x303936, roughness: 0.94 });
+    const tunicMat = new THREE.MeshStandardMaterial({ map: textures.bark.map, color: 0x3b352c, roughness: 0.9 });
+    const leatherMat = new THREE.MeshStandardMaterial({ map: textures.bark.map, color: 0x422d1d, roughness: 0.85 });
+    const ironMat = new THREE.MeshStandardMaterial({ map: textures.mithril.map, color: 0x444a52, metalness: 0.8, roughness: 0.42 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99f7e, roughness: 0.78 });
+    const beardMat = new THREE.MeshStandardMaterial({ color: 0x8f949a, roughness: 0.92 });
 
-    // Draped Ranger Torso & Mantle
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.46, 1.38, 10), cloakMat);
-    body.position.y = 0.72;
-    body.castShadow = true;
-    npc.add(body);
+    // Boots & Legs
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.08, 0.78, 8), tunicMat);
+      leg.position.set(side * 0.13, 0.42, 0);
+      leg.castShadow = true;
+      npc.add(leg);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.24), leatherMat);
+      boot.position.set(side * 0.13, 0.07, 0.04);
+      npc.add(boot);
+    }
 
-    const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.44, 0.36, 10), trimMat);
-    mantle.position.y = 1.34;
-    mantle.castShadow = true;
-    npc.add(mantle);
+    // Belted Ranger Tunic Torso
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.68, 10), tunicMat);
+    torso.position.y = 1.12;
+    torso.castShadow = true;
+    npc.add(torso);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), skinMat);
-    head.position.y = 1.66;
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.09, 10), leatherMat);
+    belt.position.y = 0.86;
+    npc.add(belt);
+
+    // Draped Ranger Mantle & Flowing Back Cape
+    const shoulders = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.36, 0.34, 12), cloakMat);
+    shoulders.position.y = 1.38;
+    shoulders.castShadow = true;
+    npc.add(shoulders);
+
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.24, 0.08), cloakMat);
+    cape.position.set(0, 0.82, -0.20);
+    cape.rotation.x = 0.12;
+    cape.castShadow = true;
+    npc.add(cape);
+
+    // Arms (right hand holding ash staff, left arm resting at belt)
+    const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.06, 0.62, 8), cloakMat);
+    leftArm.position.set(-0.30, 1.14, 0.04);
+    leftArm.rotation.z = 0.18;
+    npc.add(leftArm);
+
+    const rightArm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.06, 0.60, 8), cloakMat);
+    rightArm.position.set(0.32, 1.16, 0.09);
+    rightArm.rotation.set(-0.38, 0, -0.22);
+    npc.add(rightArm);
+
+    // Head, Silver-Grey Beard & Deep Ranger Hood
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 14), skinMat);
+    head.position.set(0, 1.64, 0.02);
+    head.scale.set(0.92, 1.06, 0.96);
     npc.add(head);
 
-    // Ranger's Cowl / Hood draped over the head
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.215, 10, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), cloakMat);
-    hood.position.set(0, 1.69, -0.02);
-    hood.rotation.x = -0.22;
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.24, 8), beardMat);
+    beard.position.set(0, 1.50, 0.09);
+    beard.rotation.x = Math.PI;
+    npc.add(beard);
+
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.175, 12, 12, 0, Math.PI * 2, 0, Math.PI * 0.68), cloakMat);
+    hood.position.set(0, 1.67, -0.01);
+    hood.rotation.x = -0.32;
     npc.add(hood);
 
-    // Ranger's Ash Staff with glowing lantern crystal
-    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, 2.2, 6), leatherMat);
-    staff.position.set(0.46, 1.1, 0.14);
+    // Gnarled Ranger Staff with Wrought-Iron Lantern Cage
+    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.038, 2.15, 8), leatherMat);
+    staff.position.set(0.42, 1.08, 0.18);
+    staff.castShadow = true;
     npc.add(staff);
 
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.14, 6), ironMat);
+    lanternCap.position.set(0.42, 2.24, 0.18);
+    npc.add(lanternCap);
+
     const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.10, 0),
-      new THREE.MeshBasicMaterial({ color: 0xffe494 })
+      new THREE.CylinderGeometry(0.065, 0.055, 0.14, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffd57a })
     );
-    gem.position.set(0.46, 2.24, 0.14);
+    gem.position.set(0.42, 2.11, 0.18);
     npc.add(gem);
 
     scene.add(npc);
