@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 function hash2(x, y, seed = 1) {
@@ -541,16 +542,85 @@ export class GameEngine {
     this.camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.07, 780);
     this.scene.add(this.camera);
 
-    // Subtle film-grade Bloom (only hot specular glints, fire & runes bloom — never washes out scene!)
+    // Subtle film-grade Bloom + Cinematic Nordic Grading / Sun Glare / Chromatic / Grain Pass
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.22, // subtle natural film halation
-      0.42,
-      0.92  // high threshold so only bright fire/sun/magic glows
+      0.24,
+      0.45,
+      0.90
     );
     this.composer.addPass(this.bloomPass);
+
+    this.cinematicPass = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null },
+        uTime: { value: 0 },
+        uSunScreenPos: { value: new THREE.Vector2(0.5, 0.7) },
+        uSunVisibility: { value: 0.0 },
+        uChromatic: { value: 0.0007 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float uTime;
+        uniform vec2 uSunScreenPos;
+        uniform float uSunVisibility;
+        uniform float uChromatic;
+        varying vec2 vUv;
+
+        float rand(vec2 co) {
+          return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
+        }
+
+        void main() {
+          vec2 center = vUv - 0.5;
+          float dist = length(center);
+
+          // Subtle lens chromatic dispersion near screen edges (boosted on Dragon Shout / crits)
+          vec2 caOffset = center * uChromatic * (0.4 + dist * 2.2);
+          float r = texture2D(tDiffuse, vUv + caOffset).r;
+          float g = texture2D(tDiffuse, vUv).g;
+          float b = texture2D(tDiffuse, vUv - caOffset).b;
+          vec3 col = vec3(r, g, b);
+
+          // Screen-space cinematic solar glare & anamorphic streak when looking toward the sun
+          if (uSunVisibility > 0.01) {
+            vec2 dSun = vUv - uSunScreenPos;
+            float sunHalo = exp(-length(dSun * vec2(1.5, 1.0)) * 5.2) * 0.24;
+            float streak = exp(-abs(dSun.y) * 28.0) * exp(-abs(dSun.x) * 3.8) * 0.14;
+            col += vec3(1.0, 0.88, 0.68) * (sunHalo + streak) * uSunVisibility;
+          }
+
+          // HDR-safe film S-curve contrast (preserves bright fire/sun highlights > 1.0 without inversion!)
+          col = max(col, vec3(0.0));
+          float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          vec3 shadowTint = vec3(0.96, 0.98, 1.03);
+          vec3 highlightTint = vec3(1.03, 1.00, 0.96);
+          col *= mix(shadowTint, highlightTint, smoothstep(0.18, 0.78, clamp(luma, 0.0, 1.0)));
+          vec3 ldr = min(col, vec3(1.0));
+          vec3 hdrExcess = max(col - vec3(1.0), vec3(0.0));
+          vec3 graded = ldr * ldr * (3.0 - 2.0 * ldr) + hdrExcess;
+          col = mix(col, graded, 0.16);
+
+          // Subtle photographic vignette + micro film grain (eliminates sky gradient banding)
+          float vig = 1.0 - smoothstep(0.45, 0.96, dist * 1.12) * 0.28;
+          col *= vig;
+          float grain = (rand(vUv + fract(uTime * 0.17)) - 0.5) * 0.016;
+          col += grain;
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.composer.addPass(this.cinematicPass);
     this.composer.addPass(new OutputPass());
 
     this.sky = createSkyDome();
@@ -811,7 +881,25 @@ export class GameEngine {
       this.scene.fog.density = 0.0029 + duskFactor * 0.0009 + this.mistFactor * 0.0052 + this.stormFactor * 0.0042;
     }
 
+    // Update cinematic post-process sun glare & time uniforms
+    if (this.cinematicPass) {
+      this.cinematicPass.uniforms.uTime.value = elapsed;
+      const sunWorld = playerPos.clone().addScaledVector(sunDir, 260);
+      const sunProj = sunWorld.project(this.camera);
+      const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      const facingSun = THREE.MathUtils.clamp((camFwd.dot(sunDir) - 0.25) / 0.75, 0, 1);
+      const sunVis = facingSun * (1 - nightFactor) * (1 - this.stormFactor * 0.9) * THREE.MathUtils.clamp(sunElev * 4, 0, 1);
+      this.cinematicPass.uniforms.uSunScreenPos.value.set(sunProj.x * 0.5 + 0.5, sunProj.y * 0.5 + 0.5);
+      this.cinematicPass.uniforms.uSunVisibility.value = sunVis;
+    }
+
     return { nightFactor, duskFactor, sunElev, stormFactor: this.stormFactor, weather: this.weather };
+  }
+
+  setChromaticPunch(amount) {
+    if (this.cinematicPass) {
+      this.cinematicPass.uniforms.uChromatic.value = 0.0007 + amount * 0.009;
+    }
   }
 
   render() {

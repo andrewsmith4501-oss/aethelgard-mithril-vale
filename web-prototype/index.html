@@ -122,6 +122,12 @@
       </div>
     </div>
 
+    <!-- Compact Obsidian-Gold Minimap Radar (Press M or tap to toggle) -->
+    <div id="minimap-wrap" title="Press M or tap to toggle radar">
+      <canvas id="minimap-canvas" width="116" height="116"></canvas>
+      <div class="minimap-label">VALE RADAR [M]</div>
+    </div>
+
     <!-- Boss / Target Health Bar -->
     <div id="target-bar-wrap" class="hidden">
       <div id="target-name">BARROW-WIGHT LORD</div>
@@ -293,6 +299,9 @@
           <div class="settings-row">
             <label>Mouse Sensitivity</label>
             <input type="range" id="mouse-sens" min="0.4" max="2.5" step="0.1" value="1.0" />
+          </div>
+          <div style="margin-top:10px;text-align:right;">
+            <button id="btn-reset-save" class="btn-secondary" style="font-size:10px;padding:6px 12px;">RESET SAVED PROGRESS</button>
           </div>
         </div>
       </div>

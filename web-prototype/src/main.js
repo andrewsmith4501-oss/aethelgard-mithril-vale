@@ -146,6 +146,175 @@ const hudLevel = document.getElementById('hud-level');
 const hudGold = document.getElementById('hud-gold');
 const hudPotions = document.getElementById('hud-potions');
 const floatingDmgLayer = document.getElementById('floating-dmg-layer');
+const minimapWrap = document.getElementById('minimap-wrap');
+const minimapCanvas = document.getElementById('minimap-canvas');
+const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+let minimapVisible = true;
+const SAVE_KEY = 'aethelgard_save_v4';
+
+function saveProgress() {
+  try {
+    const data = {
+      lineageKey: player.lineageKey,
+      stats: player.stats,
+      level: player.level,
+      xp: player.xp,
+      xpToNext: player.xpToNext,
+      unspentPerks: player.unspentPerks,
+      gold: player.gold,
+      potions: player.potions,
+      relics: player.relics,
+      inventory: player.inventory,
+      maxHp: player.maxHp,
+      maxMp: player.maxMp,
+      maxSp: player.maxSp,
+      bladeMult: player.bladeMult,
+      spellMult: player.spellMult,
+      shoutMaxCd: player.shoutMaxCd,
+      activeWeapon: player.activeWeapon,
+      beaconLit: player.beaconLit,
+      drakeSlain: player.drakeSlain,
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  } catch (_) {}
+}
+
+function loadSavedProgress() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!d || !LINEAGES[d.lineageKey]) return false;
+    selectLineage(d.lineageKey);
+    Object.assign(player, {
+      stats: d.stats || player.stats,
+      level: d.level || 1,
+      xp: d.xp || 0,
+      xpToNext: d.xpToNext || 150,
+      unspentPerks: d.unspentPerks || 0,
+      gold: d.gold ?? 25,
+      potions: d.potions ?? 2,
+      relics: Array.isArray(d.relics) ? d.relics : [false, false, false],
+      inventory: Array.isArray(d.inventory) ? d.inventory : player.inventory,
+      maxHp: d.maxHp || player.maxHp,
+      maxMp: d.maxMp || player.maxMp,
+      maxSp: d.maxSp || player.maxSp,
+      bladeMult: d.bladeMult || player.bladeMult,
+      spellMult: d.spellMult || player.spellMult,
+      shoutMaxCd: d.shoutMaxCd || player.shoutMaxCd,
+      beaconLit: !!d.beaconLit,
+      drakeSlain: !!d.drakeSlain,
+    });
+    player.hp = player.maxHp;
+    player.mp = player.maxMp;
+    player.sp = player.maxSp;
+    if (typeof d.activeWeapon === 'number') {
+      player.activeWeapon = d.activeWeapon;
+      viewmodel.setWeapon(player.activeWeapon);
+      if (hudWeapon) hudWeapon.textContent = `[R] ${WEAPONS[player.activeWeapon].name}`;
+    }
+    // Sync collected relics & beacon in world
+    interactables.items.forEach(it => {
+      if (it.kind === 'relic' && player.relics[it.relicIndex]) {
+        it.done = true;
+        if (it.mesh) it.mesh.visible = false;
+      }
+      if (it.kind === 'beacon' && player.beaconLit) {
+        it.done = true;
+        structures.lightBeacon();
+      }
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function renderMinimap() {
+  if (!minimapCtx || !minimapVisible) return;
+  const ctx = minimapCtx;
+  const w = minimapCanvas.width;
+  const h = minimapCanvas.height;
+  const cx = w / 2, cy = h / 2;
+  const scale = 0.44; // world meters -> radar pixels
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, cx - 2, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Subtle radar rings
+  ctx.strokeStyle = 'rgba(216,180,103,0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx, cy, 24, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, 44, 0, Math.PI * 2); ctx.stroke();
+
+  // Rotate world around player heading so Up = Forward!
+  const rotPoint = (wx, wz) => {
+    const dx = wx - player.pos.x;
+    const dz = wz - player.pos.z;
+    const c = Math.cos(player.yaw);
+    const s = Math.sin(player.yaw);
+    const rx = dx * c - dz * s;
+    const rz = dx * s + dz * c;
+    return [cx + rx * scale, cy + rz * scale];
+  };
+
+  // Mirror-Mere Lake silhouette
+  const [lx, ly] = rotPoint(0, 12);
+  ctx.fillStyle = 'rgba(42, 118, 152, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(lx, ly, 24 * scale, 20 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Landmarks
+  for (const lm of LANDMARKS) {
+    const [mx, my] = rotPoint(lm.x, lm.z);
+    ctx.fillStyle = lm.id === 'watchtower' ? '#ffe082' : 'rgba(216, 180, 103, 0.72)';
+    ctx.fillRect(mx - 2, my - 2, 4, 4);
+  }
+
+  // Uncollected Relics as bright pulsing gold diamonds
+  for (const it of interactables.items) {
+    if (it.kind === 'relic' && !it.done) {
+      const [rx, ry] = rotPoint(it.pos.x, it.pos.z);
+      ctx.fillStyle = '#fff0a8';
+      ctx.beginPath();
+      ctx.moveTo(rx, ry - 4); ctx.lineTo(rx + 4, ry); ctx.lineTo(rx, ry + 4); ctx.lineTo(rx - 4, ry);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // Living enemies as red dots (Fell-Drake in bright orange)
+  for (const e of enemies) {
+    if (e.dead) continue;
+    const [ex, ey] = rotPoint(e.pos.x, e.pos.z);
+    ctx.fillStyle = e.isFlying ? '#ff8b33' : '#ff4d4d';
+    ctx.beginPath();
+    ctx.arc(ex, ey, e.isFlying ? 3.5 : 2.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Player Vision Cone & Arrow at center
+  ctx.fillStyle = 'rgba(244, 220, 155, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, 28, -Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#fff5d4';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 5);
+  ctx.lineTo(cx + 4, cy + 4);
+  ctx.lineTo(cx, cy + 2);
+  ctx.lineTo(cx - 4, cy + 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
 
 function spawnFloatingDamage(worldPos, text, kind = '') {
   if (!floatingDmgLayer) return;
@@ -260,6 +429,7 @@ function grantXP(amount, reason = '') {
     showLocationBanner(`LEVEL ${player.level} REACHED`, 'PRESS TAB TO CLAIM BOON');
     pushFeed(`LEVEL UP! You reached Level ${player.level}. Press [TAB] to choose a boon!`, 'xp');
   }
+  saveProgress();
 }
 
 function updateQuestTracker() {
@@ -625,6 +795,7 @@ function interactWith(it) {
     showLocationBanner(it.name, 'RUNIC RELIC CLAIMED');
     grantXP(95, `Claimed ${it.name}`);
     updateQuestTracker();
+    saveProgress();
   } else if (it.kind === 'chest' && !it.done) {
     it.done = true;
     it.lid.rotation.x = -1.2;
@@ -738,6 +909,28 @@ document.querySelectorAll('.lineage-card').forEach(btn => {
     selectLineage(btn.dataset.class);
   });
 });
+
+if (minimapWrap) {
+  minimapWrap.addEventListener('click', () => {
+    minimapVisible = !minimapVisible;
+    minimapCanvas.classList.toggle('hidden', !minimapVisible);
+  });
+}
+
+const resetSaveBtn = document.getElementById('btn-reset-save');
+if (resetSaveBtn) {
+  resetSaveBtn.addEventListener('click', () => {
+    try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
+    location.reload();
+  });
+}
+
+// Auto-restore saved Pixel/Desktop character progress if present
+if (loadSavedProgress()) {
+  document.querySelectorAll('.lineage-card').forEach(b => {
+    b.classList.toggle('selected', b.dataset.class === player.lineageKey);
+  });
+}
 
 document.getElementById('btn-enter-world').addEventListener('click', () => {
   audio.init();
@@ -966,6 +1159,10 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyQ') performDragonShout();
   if (e.code === 'KeyH') drinkPotion();
   if (e.code === 'KeyF') viewmodel.isBlocking = true;
+  if (e.code === 'KeyM' && minimapCanvas) {
+    minimapVisible = !minimapVisible;
+    minimapCanvas.classList.toggle('hidden', !minimapVisible);
+  }
   if (e.code === 'KeyV') {
     const w = engine.cycleWeather();
     pushFeed(`Weather shifted: ${w.toUpperCase()}`);
@@ -1204,7 +1401,14 @@ function animate(now) {
       audio
     );
 
-    audio.update(dt, inCombat);
+    // Spatial proximity for crackling campfire & lapping Mirror-Mere Lake ambience
+    const campFireDist = Math.hypot(player.pos.x - 3.2, player.pos.z - 44.5);
+    const fireProx = THREE.MathUtils.clamp(1 - campFireDist / 16, 0, 1);
+    const lakeEdgeDist = Math.abs(Math.hypot(player.pos.x, player.pos.z - 12) - 24);
+    const lakeProx = THREE.MathUtils.clamp(1 - lakeEdgeDist / 18, 0, 1);
+    audio.update(dt, inCombat, fireProx, lakeProx);
+    engine.setChromaticPunch(player.camShake);
+    renderMinimap();
 
     // Nearest Interactable Prompt
     currentNearestInteractable = null;

@@ -59,13 +59,58 @@ export class FantasyAudioEngine {
     // Pre-generate white noise buffer for wind, blades, fire, footsteps
     this.noiseBuffer = this._createNoiseBuffer(2.0);
 
-    // Start ambient mountain wind bed
+    // Start ambient mountain wind + lake wave bed
     this._startAlpineWind();
+    this._startLakeAmbience();
 
     // Start deep warm Dorian string pad drone
     this._startOrchestralPad();
 
+    this.fireCrackleAcc = 0;
     this.initialized = true;
+  }
+
+  _startLakeAmbience() {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.value = 620;
+    filt.Q.value = 1.2;
+
+    const lfo = this.ctx.createOscillator();
+    lfo.frequency.value = 0.24;
+    const lfoG = this.ctx.createGain();
+    lfoG.gain.value = 260;
+    lfo.connect(lfoG);
+    lfoG.connect(filt.frequency);
+    lfo.start();
+
+    this.lakeGain = this.ctx.createGain();
+    this.lakeGain.gain.value = 0.0;
+    src.connect(filt);
+    filt.connect(this.lakeGain);
+    this.lakeGain.connect(this.sfxGain);
+    src.start();
+  }
+
+  _playFireCrackle(prox) {
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(1900 + Math.random() * 2400, now);
+    hp.Q.value = 3.5;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.16 * prox, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.035);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now, Math.random() * 1.2, 0.045);
   }
 
   setMasterVolume(v) {
@@ -154,11 +199,22 @@ export class FantasyAudioEngine {
     });
   }
 
-  // Called every frame to drive adaptive Elven Harp & Combat War Drums
-  update(dt, inCombat) {
+  // Called every frame to drive adaptive Elven Harp, War Drums & Spatial Campfire/Lake Ambience
+  update(dt, inCombat, fireProx = 0, lakeProx = 0) {
     if (!this.initialized) return;
     const target = inCombat ? 1 : 0;
     this.combatIntensity += (target - this.combatIntensity) * Math.min(1, dt * 1.4);
+
+    if (this.lakeGain) {
+      this.lakeGain.gain.setTargetAtTime(lakeProx * 0.12, this.ctx.currentTime, 0.15);
+    }
+    if (fireProx > 0.05) {
+      this.fireCrackleAcc += dt;
+      if (this.fireCrackleAcc > 0.12 + Math.random() * 0.25) {
+        this.fireCrackleAcc = 0;
+        this._playFireCrackle(fireProx);
+      }
+    }
 
     if (this.padFilter) {
       this.padFilter.frequency.setTargetAtTime(360 + this.combatIntensity * 380, this.ctx.currentTime, 0.2);
