@@ -127,6 +127,39 @@ export class MagicAndVFXSystem {
     }
   }
 
+  // Calls down a cataclysmic blazing Meteor from the sky onto targetPos!
+  spawnMeteorStrike(targetPos, powerMult = 1.0) {
+    const startPos = targetPos.clone().add(new THREE.Vector3(-8, 34, -8));
+    const dir = targetPos.clone().sub(startPos).normalize();
+    const grp = new THREE.Group();
+    grp.position.copy(startPos);
+
+    const rock = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(1.15, 1),
+      new THREE.MeshStandardMaterial({ color: 0x2b1814, emissive: 0xff4c0a, emissiveIntensity: 2.6, roughness: 0.7 })
+    );
+    grp.add(rock);
+    const halo = new THREE.Mesh(
+      new THREE.SphereGeometry(1.65, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xff7722, transparent: true, opacity: 0.42 })
+    );
+    grp.add(halo);
+    const light = new THREE.PointLight(0xff5514, 24, 34, 1.3);
+    grp.add(light);
+    this.scene.add(grp);
+
+    this.projectiles.push({
+      mesh: grp,
+      vel: dir.multiplyScalar(42),
+      spell: { id: 'meteor', color: 0xff5a18, aoe: 9.5 },
+      damage: 96 * powerMult,
+      owner: 'player',
+      targetY: targetPos.y,
+      life: 2.5,
+      trailAcc: 0,
+    });
+  }
+
   spawnEnemyProjectile(origin, direction, colorHex = 0x56f0ff, damage = 14, speed = 28) {
     const grp = new THREE.Group();
     grp.position.copy(origin);
@@ -204,30 +237,36 @@ export class MagicAndVFXSystem {
       let impacted = false;
       const pos = p.mesh.position;
 
-      // Terrain collision
-      if (pos.y <= getTerrainHeight(pos.x, pos.z) + 0.15) {
+      // Terrain / Dungeon Floor collision
+      const floorLimit = p.targetY !== undefined ? p.targetY : getTerrainHeight(pos.x, pos.z);
+      if (pos.y <= floorLimit + 0.25) {
         impacted = true;
       }
 
       if (p.owner === 'player') {
         for (const e of enemies) {
-          if (e.dead) continue;
+          if (e.dead || !e.mesh.visible) continue;
           const hitCenter = e.getHitCenter();
-          if (pos.distanceTo(hitCenter) < e.hitRadius + 0.45) {
+          if (pos.distanceTo(hitCenter) < e.hitRadius + (p.spell.id === 'meteor' ? 1.4 : 0.45)) {
             impacted = true;
             break;
           }
         }
         if (impacted) {
-          this.spawnBurst(pos, p.spell.color, p.spell.id === 'fire' ? 22 : 14, 10, 0.55, 1.15);
-          if (audio) audio.playSpellImpact(p.spell.id, pos, playerPos);
-          // Apply direct + AoE damage to nearby enemies
+          const isMeteor = p.spell.id === 'meteor';
+          this.spawnBurst(pos, p.spell.color, isMeteor ? 42 : p.spell.id === 'fire' ? 22 : 14, isMeteor ? 16 : 10, isMeteor ? 0.9 : 0.55, isMeteor ? 1.8 : 1.15);
+          if (isMeteor) {
+            this.spawnGroundFirePool(pos, 5.2, 5.0);
+            if (audio) audio.playMeteorImpact();
+          } else if (audio) {
+            audio.playSpellImpact(p.spell.id, pos, playerPos);
+          }
           for (const e of enemies) {
-            if (e.dead) continue;
+            if (e.dead || !e.mesh.visible) continue;
             const d = pos.distanceTo(e.getHitCenter());
             if (d <= p.spell.aoe + e.hitRadius) {
-              const falloff = d < e.hitRadius + 0.8 ? 1.0 : 0.65;
-              onHitEnemy(e, p.damage * falloff, p.spell.id, p.vel.clone().normalize());
+              const falloff = d < e.hitRadius + 1.2 ? 1.0 : 0.7;
+              onHitEnemy(e, p.damage * falloff, isMeteor ? 'fire' : p.spell.id, p.vel.clone().normalize());
             }
           }
         }

@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { GameEngine } from './engine/renderer.js';
 import { FantasyAudioEngine } from './engine/audio.js';
+import { GLTFModelManager } from './engine/gltfManager.js';
 import { buildTerrain, getTerrainHeight, getSurfaceType, LANDMARKS, WORLD_RADIUS, WATER_LEVEL } from './world/terrain.js';
 import { buildWorldStructures } from './world/structures.js';
+import { buildKhazadVaelDungeon, DUNGEON_Y } from './world/dungeon.js';
 import { FirstPersonViewmodel, SPELLS, WEAPONS } from './combat/viewmodel.js';
 import { MagicAndVFXSystem } from './combat/magic.js';
 import { spawnValeEnemies } from './entities/enemies.js';
 import { buildInteractables } from './entities/interactables.js';
+import { WarhorseSystem } from './entities/horse.js';
 
 // D&D × Tolkien Lineage Archetypes
 const LINEAGES = {
@@ -40,12 +43,15 @@ const LINEAGES = {
 const canvas = document.getElementById('game-canvas');
 const engine = new GameEngine(canvas);
 const audio = new FantasyAudioEngine();
+const gltfManager = new GLTFModelManager();
 const terrain = buildTerrain(engine);
 const structures = buildWorldStructures(engine);
+const dungeon = buildKhazadVaelDungeon(engine);
 const viewmodel = new FirstPersonViewmodel(engine);
 const magic = new MagicAndVFXSystem(engine.scene);
-const enemies = spawnValeEnemies(engine);
-const interactables = buildInteractables(engine, structures.beaconState);
+const enemies = spawnValeEnemies(engine, gltfManager, DUNGEON_Y);
+const interactables = buildInteractables(engine, structures.beaconState, gltfManager, dungeon);
+const horse = new WarhorseSystem(engine, gltfManager);
 
 // Player RPG & Physics State
 const player = {
@@ -84,12 +90,16 @@ const player = {
   dodgeCd: 0,
   dodgeTimer: 0,
   dodgeDir: new THREE.Vector3(),
+  wardTimer: 0,
   hitstopTimer: 0,
   camShake: 0,
   footstepDist: 0,
   dead: false,
+  zone: 'surface', // 'surface' | 'dungeon'
   beaconLit: false,
   drakeSlain: false,
+  balrogSlain: false,
+  mithrilHeartClaimed: false,
 };
 
 let gameStarted = false;
@@ -358,6 +368,58 @@ function performDodge() {
 const damageFlash = document.getElementById('damage-flash');
 const healFlash = document.getElementById('heal-flash');
 const shoutWaveEl = document.getElementById('shout-wave');
+const wardOverlay = document.getElementById('ward-overlay');
+
+function enterKhazadDungeon() {
+  if (player.zone === 'dungeon') return;
+  if (horse.mounted) horse.dismount(player);
+  player.zone = 'dungeon';
+  horse.setSurfaceVisible(false);
+  dungeon.dungeonGroup.visible = true;
+  engine.sky.visible = false;
+  engine.sunLight.visible = false;
+  engine.godRayGroup.visible = false;
+  engine.weatherParticles.visible = false;
+  engine.scene.fog.color.setHex(0x160d10);
+  engine.scene.fog.density = 0.015;
+  player.pos.copy(dungeon.spawnPos);
+  player.vel.set(0, 0, 0);
+  player.yaw = 0; // Face north down the Hall of Pillars toward the Lava Bridge & Balrog!
+  enemies.forEach(e => { e.mesh.visible = (!e.dead && e.zone === 'dungeon'); });
+  audio.playDragonShout();
+  showLocationBanner('MINES OF KHAZAD-VAEL', 'SUBTERRANEAN DWARVEN REALM');
+  pushFeed('Descended into Khazad-Vael! Cross the Lava Bridge to face the Balrog!', 'danger');
+}
+
+function exitKhazadDungeon() {
+  if (player.zone === 'surface') return;
+  player.zone = 'surface';
+  dungeon.dungeonGroup.visible = false;
+  horse.setSurfaceVisible(true);
+  engine.sky.visible = true;
+  engine.sunLight.visible = true;
+  engine.godRayGroup.visible = true;
+  engine.weatherParticles.visible = true;
+  player.pos.copy(dungeon.surfaceReturnPos);
+  player.vel.set(0, 0, 0);
+  enemies.forEach(e => { e.mesh.visible = (!e.dead && e.zone === 'surface'); });
+  showLocationBanner('THE MITHRIL VALE', 'RETURNED TO THE SURFACE');
+}
+
+function toggleHorseMount() {
+  if (player.zone === 'dungeon') {
+    pushFeed('Shadowmane cannot enter the subterranean Mines of Khazad-Vael!', 'danger');
+    return;
+  }
+  if (horse.mounted) {
+    horse.dismount(player);
+    pushFeed('Dismounted Shadowmane');
+  } else {
+    horse.mount(player);
+    audio.playHoofbeat('grass', true);
+    pushFeed('Mounted Shadowmane! Hold Shift to gallop & trample foes!', 'xp');
+  }
+}
 
 const dialogueModal = document.getElementById('dialogue-modal');
 const grimoireModal = document.getElementById('grimoire-modal');
@@ -437,14 +499,22 @@ function updateQuestTracker() {
   player.relics.forEach((got, i) => {
     document.getElementById(`relic-pip-${i}`).classList.toggle('collected', got);
   });
-  if (player.beaconLit && player.drakeSlain) {
-    questObjective.textContent = 'The Mithril Vale is saved! Free-roam the highlands of Aethelgard.';
-  } else if (player.beaconLit) {
+  if (player.zone === 'dungeon') {
+    questObjective.textContent = player.balrogSlain
+      ? (player.mithrilHeartClaimed ? 'Khazad-Vael conquered! Ascend the northern gate to return to the Vale.' : "Durin's Echo slain! Claim the Mithril Heart at the rear vault!")
+      : "Cross the Lava Bridge of Khazad-Vael & vanquish Durin's Echo (Balrog)!";
+    return;
+  }
+  if (player.beaconLit && player.drakeSlain && player.balrogSlain) {
+    questObjective.textContent = 'Champion of Aethelgard! Vale, Skies & Khazad-Vael conquered!';
+  } else if (player.beaconLit && !player.drakeSlain) {
     questObjective.textContent = 'The Beacon burns! Slay Vaeloryx the Fell-Drake above Caras-Vael!';
-  } else if (count >= 3) {
+  } else if (count >= 3 && !player.beaconLit) {
     questObjective.textContent = 'All 3 Relics claimed! Ascend to Watchtower of Caras-Vael (North) and ignite the Beacon.';
+  } else if (!player.balrogSlain && count >= 1) {
+    questObjective.textContent = `Relics (${count}/3) · Optional Boss Quest: Enter Mines of Khazad-Vael (NE crag ⛏)`;
   } else {
-    questObjective.textContent = `Recover the 3 Runic Relics across the Vale (${count}/3) & ignite the Watchtower Beacon.`;
+    questObjective.textContent = `Recover 3 Runic Relics (${count}/3) or explore Mines of Khazad-Vael (NE ⛏). Press [G] to ride horse!`;
   }
 }
 
@@ -524,6 +594,27 @@ function performSpellCast() {
     setTimeout(() => { healFlash.style.opacity = '0'; }, 320);
     magic.spawnBurst(player.pos.clone().add(new THREE.Vector3(0, -0.3, 0)), 0xffe484, 18, 5, 0.7, 1.0);
     pushFeed(`Valar's Grace restores +${amt} Health`, 'xp');
+    return;
+  }
+
+  if (sp.id === 'ward') {
+    player.wardTimer = sp.duration;
+    audio.playWardChime();
+    if (wardOverlay) wardOverlay.classList.add('active');
+    magic.spawnBurst(player.pos.clone(), 0x74f2ce, 22, 6, 0.7, 1.1);
+    pushFeed(`Aegis of Gondor active (${sp.duration}s — 70% damage absorbed!)`, 'xp');
+    return;
+  }
+
+  if (sp.id === 'meteor') {
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(engine.camera.quaternion).normalize();
+    // Aim meteor onto target spot ~22m ahead along crosshair
+    const targetPt = player.pos.clone().addScaledVector(dir, 22);
+    targetPt.y = player.zone === 'dungeon' ? DUNGEON_Y : getTerrainHeight(targetPt.x, targetPt.z);
+    magic.spawnMeteorStrike(targetPt, totalSpellMult);
+    audio.playDragonShout();
+    player.camShake = Math.max(player.camShake, 0.34);
+    pushFeed('CATACLYSM: Meteor of Morgoth summoned from the heavens!', 'crit');
     return;
   }
 
@@ -623,6 +714,14 @@ function onEnemyKilled(e) {
     audio.playFanfare(true);
     showLocationBanner('VAELORYX VANQUISHED', 'DRAGONSLAYER OF AETHELGARD');
     updateQuestTracker();
+    saveProgress();
+  } else if (e.type === 'balrog') {
+    player.balrogSlain = true;
+    audio.playFanfare(true);
+    showLocationBanner("DURIN'S ECHO VANQUISHED", 'BANE OF THE BALROG');
+    pushFeed('The Balrog falls into shadow! Claim the Mithril Heart at the rear vault!', 'xp');
+    updateQuestTracker();
+    saveProgress();
   }
 }
 
@@ -646,6 +745,14 @@ function onPlayerDamaged(attacker, amount) {
       amount = Math.round(amount * 0.3);
       audio.playParryClang(false);
       pushFeed(`Blocked ${attacker.name}'s blow (${amount} dmg)`);
+    }
+  }
+
+  if (player.wardTimer > 0) {
+    amount = Math.max(1, Math.round(amount * 0.3));
+    if (attacker && !attacker.dead) {
+      attacker.takeDamage(10, 'arcane', null, 4);
+      spawnFloatingDamage(attacker.getHitCenter(), 'WARD 10', 'magic');
     }
   }
 
@@ -821,6 +928,27 @@ function interactWith(it) {
     openDialogue('ANCIENT ELVEN RUNESTONE', it.title, it.text, [
       { text: 'Step back from the Runestone' },
     ]);
+  } else if (it.kind === 'enter_dungeon') {
+    enterKhazadDungeon();
+    updateQuestTracker();
+  } else if (it.kind === 'exit_dungeon') {
+    exitKhazadDungeon();
+    updateQuestTracker();
+  } else if (it.kind === 'mithril_heart' && !it.done) {
+    it.done = true;
+    player.mithrilHeartClaimed = true;
+    dungeon.heartGrp.visible = false;
+    player.maxHp += 40;
+    player.hp = player.maxHp;
+    player.bladeMult += 0.35;
+    player.spellMult += 0.35;
+    player.inventory.unshift('Legendary Mithril Heart (+35% Power, +40 HP)');
+    audio.playFanfare(true);
+    magic.spawnBurst(it.pos, 0x72f0ff, 36, 12, 0.9, 1.4);
+    showLocationBanner('MITHRIL HEART CLAIMED', 'LEGENDARY DWARVEN BOON');
+    grantXP(250, 'Claimed the Legendary Mithril Heart');
+    updateQuestTracker();
+    saveProgress();
   } else if (it.kind === 'beacon' && !it.done) {
     const relicCount = player.relics.filter(Boolean).length;
     if (relicCount < 3) {
@@ -1087,6 +1215,7 @@ document.querySelectorAll('.spell-slot').forEach((slot, idx) => {
   bindTap('mbtn-interact', () => { if (currentNearestInteractable) interactWith(currentNearestInteractable); });
   bindTap('mbtn-grimoire', () => { if (activeModal === 'grimoire') closeModals(); else if (!activeModal) openGrimoire(); });
   bindTap('mbtn-weapon', () => cycleWeapon());
+  bindTap('mbtn-horse', () => toggleHorseMount());
   bindTap('mbtn-potion', () => drinkPotion());
   bindTap('mbtn-weather', () => {
     const w = engine.cycleWeather();
@@ -1154,6 +1283,9 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Digit3') selectSpell(2);
   if (e.code === 'Digit4') selectSpell(3);
   if (e.code === 'Digit5') selectSpell(4);
+  if (e.code === 'Digit6') selectSpell(5);
+  if (e.code === 'Digit7') selectSpell(6);
+  if (e.code === 'KeyG') toggleHorseMount();
   if (e.code === 'KeyR') cycleWeapon();
   if (e.code === 'KeyC' || e.code === 'AltLeft') performDodge();
   if (e.code === 'KeyQ') performDragonShout();
@@ -1273,7 +1405,9 @@ function animate(now) {
     const joyMag = Math.hypot(touchMove.x, touchMove.y);
     const wantsSprint = ((keys['ShiftLeft'] || keys['ShiftRight']) || (touchMove.active && joyMag > 0.88 && touchMove.y > 0.4))
       && moveFwd > 0.1 && player.sp > 5 && !viewmodel.isBlocking;
-    const baseSpeed = wantsSprint ? 10.6 : viewmodel.isBlocking ? 3.8 : 6.5;
+    const baseSpeed = horse.mounted
+      ? (wantsSprint ? 17.5 : 11.8)
+      : (wantsSprint ? 10.6 : viewmodel.isBlocking ? 3.8 : 6.5);
 
     const forwardFlat = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
     const rightFlat = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
@@ -1302,38 +1436,82 @@ function animate(now) {
       }
     }
 
-    // Clamp to valley mountain rim & resolve structure collisions
-    const rad = Math.hypot(player.pos.x, player.pos.z);
-    if (rad > WORLD_RADIUS) {
-      player.pos.x *= WORLD_RADIUS / rad;
-      player.pos.z *= WORLD_RADIUS / rad;
-    }
-    for (const c of structures.colliders) {
-      const dx = player.pos.x - c.x;
-      const dz = player.pos.z - c.z;
-      const minD = c.r + 0.55;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < minD * minD && d2 > 0.0001) {
-        const d = Math.sqrt(d2);
-        player.pos.x = c.x + (dx / d) * minD;
-        player.pos.z = c.z + (dz / d) * minD;
+    // Clamp to valley mountain rim OR dungeon floors & resolve colliders
+    if (player.zone === 'dungeon') {
+      const prevX = player.pos.x - moveDir.x * horizontalSpeed * dt;
+      const prevZ = player.pos.z - moveDir.z * horizontalSpeed * dt;
+      if (!dungeon.isWalkable(player.pos.x, player.pos.z)) {
+        player.pos.x = prevX;
+        player.pos.z = prevZ;
+      }
+      for (const c of dungeon.colliders) {
+        const dx = player.pos.x - c.x;
+        const dz = player.pos.z - c.z;
+        const minD = c.r + 0.6;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD && d2 > 0.0001) {
+          const d = Math.sqrt(d2);
+          player.pos.x = c.x + (dx / d) * minD;
+          player.pos.z = c.z + (dz / d) * minD;
+        }
+      }
+    } else {
+      const rad = Math.hypot(player.pos.x, player.pos.z);
+      if (rad > WORLD_RADIUS) {
+        player.pos.x *= WORLD_RADIUS / rad;
+        player.pos.z *= WORLD_RADIUS / rad;
+      }
+      for (const c of structures.colliders) {
+        const dx = player.pos.x - c.x;
+        const dz = player.pos.z - c.z;
+        const minD = c.r + 0.55;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD && d2 > 0.0001) {
+          const d = Math.sqrt(d2);
+          player.pos.x = c.x + (dx / d) * minD;
+          player.pos.z = c.z + (dz / d) * minD;
+        }
       }
     }
 
     // Gravity & Jump
     if (keys['Space'] && player.isGrounded && player.sp >= 8) {
-      player.vel.y = 8.4;
+      player.vel.y = horse.mounted ? 9.8 : 8.4;
       player.isGrounded = false;
       player.sp -= 8;
     }
     player.vel.y -= 21.5 * dt;
     player.pos.y += player.vel.y * dt;
 
-    const groundY = Math.max(getTerrainHeight(player.pos.x, player.pos.z), WATER_LEVEL - 0.65);
+    const groundY = player.zone === 'dungeon'
+      ? dungeon.getFloorY()
+      : Math.max(getTerrainHeight(player.pos.x, player.pos.z), WATER_LEVEL - 0.65);
     if (player.pos.y <= groundY + player.eyeHeight) {
       player.pos.y = groundY + player.eyeHeight;
       player.vel.y = 0;
       player.isGrounded = true;
+    }
+
+    // Mounted Cavalry Trample & Hoofbeats
+    horse.update(dt, elapsed, horizontalSpeed, player.isGrounded, player.zone === 'dungeon' ? 'stone' : getSurfaceType(player.pos.x, player.pos.z), audio);
+    if (horse.mounted && horizontalSpeed > 12) {
+      for (const e of enemies) {
+        if (e.dead || e.isFlying || e.zone !== player.zone) continue;
+        if (e.pos.distanceTo(player.pos) < e.hitRadius + 1.4 && e.state !== 'stagger') {
+          const push = e.pos.clone().sub(player.pos).normalize();
+          const killed = e.takeDamage(24, 'steel', push, 16);
+          e.stagger(1.3);
+          spawnFloatingDamage(e.getHitCenter(), 'TRAMPLE 24!', 'crit');
+          audio.playSwordHit(true);
+          if (killed) onEnemyKilled(e);
+        }
+      }
+    }
+
+    // Ward duration countdown
+    if (player.wardTimer > 0) {
+      player.wardTimer = Math.max(0, player.wardTimer - dt);
+      if (player.wardTimer <= 0 && wardOverlay) wardOverlay.classList.remove('active');
     }
 
     // Cooldowns & Vitals Regeneration
@@ -1374,6 +1552,7 @@ function animate(now) {
     const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(engine.camera.quaternion);
 
     for (const e of enemies) {
+      if (e.zone !== player.zone) continue;
       e.update(dt, elapsed, player.pos, magic, (attacker, dmg) => onPlayerDamaged(attacker, dmg), audio);
       if (!e.dead) {
         const d = e.pos.distanceTo(player.pos);
@@ -1414,7 +1593,8 @@ function animate(now) {
     currentNearestInteractable = null;
     let bestIntDist = Infinity;
     for (const it of interactables.items) {
-      if (it.done && it.kind !== 'npc' && it.kind !== 'lore') continue;
+      if (it.zone && it.zone !== player.zone) continue;
+      if (it.done && it.kind !== 'npc' && it.kind !== 'lore' && it.kind !== 'enter_dungeon' && it.kind !== 'exit_dungeon') continue;
       const d = it.pos.distanceTo(player.pos);
       if (d < it.radius && d < bestIntDist) {
         bestIntDist = d;
@@ -1459,11 +1639,16 @@ function animate(now) {
     updateCompass();
   }
 
-  // World & Atmosphere Visuals always tick smoothly
-  engine.updateAtmosphere(dt, elapsed, player.pos, () => audio.playThunderRumble());
-  terrain.updateWater(elapsed, engine.sky.material.uniforms.uSunDir.value, engine.sky.material.uniforms.uHorizonColor.value);
-  structures.update(dt, elapsed);
+  // World, Dungeon, Skeletal Mixers & Atmosphere Visuals always tick smoothly
+  if (player.zone === 'surface') {
+    engine.updateAtmosphere(dt, elapsed, player.pos, () => audio.playThunderRumble());
+    terrain.updateWater(elapsed, engine.sky.material.uniforms.uSunDir.value, engine.sky.material.uniforms.uHorizonColor.value);
+    structures.update(dt, elapsed);
+  } else {
+    dungeon.update(dt, elapsed);
+  }
   interactables.update(dt, elapsed);
+  gltfManager.update(dt);
 
   engine.render();
 }

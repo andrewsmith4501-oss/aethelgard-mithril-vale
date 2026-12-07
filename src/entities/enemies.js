@@ -69,6 +69,21 @@ const ENEMY_CONFIGS = {
     gold: 200,
     isFlying: true,
   },
+  balrog: {
+    name: "Durin's Echo (Balrog)",
+    sub: 'LV 8 · DEMON OF SHADOW & FLAME',
+    maxHp: 460,
+    damage: 28,
+    speed: 4.5,
+    attackRange: 4.6,
+    rangedRange: 26,
+    aggroRange: 34,
+    hitRadius: 2.1,
+    hitHeight: 2.6,
+    xp: 450,
+    gold: 300,
+    isDungeon: true,
+  },
 };
 
 function buildOrcMesh(textures) {
@@ -389,16 +404,107 @@ function buildFellDrakeMesh(textures) {
   return { grp, leftWingPivot, rightWingPivot };
 }
 
+function buildBalrogMesh(textures) {
+  const grp = new THREE.Group();
+  const obsidianMat = new THREE.MeshStandardMaterial({
+    map: textures.rock.map,
+    normalMap: textures.rock.normalMap,
+    color: 0x161216,
+    roughness: 0.72,
+    metalness: 0.35,
+  });
+  const magmaMat = new THREE.MeshStandardMaterial({
+    color: 0xff9a33,
+    emissive: 0xff4c0a,
+    emissiveIntensity: 3.2,
+    roughness: 0.25,
+  });
+  const wingMat = new THREE.MeshStandardMaterial({
+    color: 0x180e12,
+    roughness: 0.9,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+  });
+
+  // Colossal Demon Torso + Glowing Molten Rib-Fissures
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.88, 2.3, 10), obsidianMat);
+  torso.position.y = 2.65;
+  torso.castShadow = true;
+  grp.add(torso);
+
+  for (let i = 0; i < 3; i++) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(1.02 - i * 0.08, 0.08, 6, 14), magmaMat);
+    rib.rotation.x = Math.PI / 2;
+    rib.position.y = 2.25 + i * 0.45;
+    grp.add(rib);
+  }
+
+  // Crowned Horned Balrog Skull
+  const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.62, 1), obsidianMat);
+  head.position.set(0, 4.18, 0.2);
+  grp.add(head);
+
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), magmaMat);
+    eye.position.set(s * 0.22, 4.24, 0.72);
+    grp.add(eye);
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.45, 7), obsidianMat);
+    horn.position.set(s * 0.65, 4.65, 0.0);
+    horn.rotation.z = s * -0.82;
+    grp.add(horn);
+
+    // Towering Shadow Wings
+    const wing = new THREE.Mesh(createDragonWingGeometry(), wingMat);
+    wing.scale.set(s * 0.45, 0.45, 0.45);
+    wing.rotation.set(Math.PI / 2.3, s * -0.4, 0);
+    wing.position.set(s * 0.85, 3.3, -0.75);
+    grp.add(wing);
+  }
+
+  // Massive Legs
+  const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.28, 1.55, 8), obsidianMat);
+  leftLeg.position.set(-0.55, 0.78, 0);
+  const rightLeg = leftLeg.clone();
+  rightLeg.position.x = 0.55;
+  grp.add(leftLeg, rightLeg);
+
+  // Fiery Greatsword Arm Pivot
+  const armPivot = new THREE.Group();
+  armPivot.position.set(1.38, 3.35, 0);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 1.55, 8), obsidianMat);
+  arm.position.y = -0.68;
+  armPivot.add(arm);
+
+  const flameBlade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.1, 0.34), magmaMat);
+  flameBlade.position.set(0, -1.65, 1.15);
+  flameBlade.rotation.x = Math.PI / 2.5;
+  armPivot.add(flameBlade);
+  grp.add(armPivot);
+
+  const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 1.55, 8), obsidianMat);
+  leftArm.position.set(-1.38, 2.65, 0);
+  grp.add(leftArm);
+
+  const fireAura = new THREE.PointLight(0xff5214, 22, 26, 1.35);
+  fireAura.position.set(0, 3.2, 0.9);
+  grp.add(fireAura);
+
+  return { grp, armPivot, leftLeg, rightLeg };
+}
+
 export class EnemyEntity {
-  constructor(type, x, z, engine) {
+  constructor(type, x, z, engine, customY = null, gltfManager = null) {
     this.type = type;
     const cfg = ENEMY_CONFIGS[type];
     Object.assign(this, cfg);
     this.hp = this.maxHp;
     this.dead = false;
     this.deathTimer = 0;
+    this.zone = this.isDungeon ? 'dungeon' : 'surface';
 
-    this.homePos = new THREE.Vector3(x, getTerrainHeight(x, z), z);
+    const startY = customY !== null ? customY : getTerrainHeight(x, z);
+    this.homePos = new THREE.Vector3(x, startY, z);
     this.pos = this.homePos.clone();
     this.vel = new THREE.Vector3();
 
@@ -437,9 +543,28 @@ export class EnemyEntity {
       this.leftWingPivot = parts.leftWingPivot;
       this.rightWingPivot = parts.rightWingPivot;
       this.pos.y = 34;
+    } else if (type === 'balrog') {
+      const parts = buildBalrogMesh(engine.textures);
+      this.mesh = parts.grp;
+      this.armPivot = parts.armPivot;
+      this.leftLeg = parts.leftLeg;
+      this.rightLeg = parts.rightLeg;
+    }
+
+    if (gltfManager) {
+      const mapFile = {
+        orc: 'orc_warrior.glb',
+        warlord: 'orc_warrior.glb',
+        drake: 'elder_dragon.glb',
+        balrog: 'balrog_boss.glb',
+      }[type];
+      if (mapFile) {
+        gltfManager.attachOptionalGLTF(this.mesh, type, mapFile, type === 'warlord' ? 1.35 : 1.0);
+      }
     }
 
     this.mesh.position.copy(this.pos);
+    this.mesh.visible = (this.zone === 'surface');
     engine.scene.add(this.mesh);
   }
 
@@ -556,11 +681,11 @@ export class EnemyEntity {
       return;
     }
 
-    // GROUND ENEMIES (Orc, Barrow-Wight, Stone Golem)
+    // GROUND ENEMIES (Orc, Barrow-Wight, Stone Golem, Balrog)
     // Apply knockback friction
     this.pos.addScaledVector(this.vel, dt);
     this.vel.multiplyScalar(Math.max(0, 1 - dt * 6.5));
-    const groundY = getTerrainHeight(this.pos.x, this.pos.z);
+    const groundY = this.zone === 'dungeon' ? this.homePos.y : getTerrainHeight(this.pos.x, this.pos.z);
     this.pos.y = this.type === 'wight' ? groundY + 0.32 + Math.sin(elapsed * 3.5) * 0.18 : groundY;
 
     const toPlayer = new THREE.Vector3(playerPos.x - this.pos.x, 0, playerPos.z - this.pos.z);
@@ -604,12 +729,14 @@ export class EnemyEntity {
         const dir = toPlayer.normalize();
         this.mesh.rotation.y = Math.atan2(dir.x, dir.z);
 
-        // Barrow-Wight ranged soul bolt
-        if (this.type === 'wight' && dist > 6.5 && dist < this.rangedRange && this.rangedCooldown <= 0) {
-          this.rangedCooldown = 3.2;
+        // Barrow-Wight ranged soul bolt OR Balrog ranged lava fireball!
+        if ((this.type === 'wight' || this.type === 'balrog') && dist > 6.5 && dist < this.rangedRange && this.rangedCooldown <= 0) {
+          this.rangedCooldown = this.type === 'balrog' ? 3.5 : 3.2;
           const aim = playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)).sub(this.getHitCenter()).normalize();
-          magicSystem.spawnEnemyProjectile(this.getHitCenter(), aim, 0x52ebff, 12, 24);
-          if (audio) audio.playSpellCast('frost');
+          const col = this.type === 'balrog' ? 0xff6622 : 0x52ebff;
+          const dmg = this.type === 'balrog' ? 20 : 12;
+          magicSystem.spawnEnemyProjectile(this.getHitCenter(), aim, col, dmg, 26);
+          if (audio) audio.playSpellCast(this.type === 'balrog' ? 'fire' : 'frost');
         }
 
         if (dist > this.attackRange * 0.85) {
@@ -647,29 +774,37 @@ export class EnemyEntity {
   }
 }
 
-export function spawnValeEnemies(engine) {
+export function spawnValeEnemies(engine, gltfManager = null, dungeonY = -180) {
   const list = [
     // Orc Raider Outpost (East: 56, 8) + Champion Mini-Boss
-    new EnemyEntity('orc', 46, 12, engine),
-    new EnemyEntity('warlord', 55, 5, engine),
-    new EnemyEntity('orc', 60, 14, engine),
-    // Patrolling road orc near east shore
-    new EnemyEntity('orc', 26, 22, engine),
+    new EnemyEntity('orc', 46, 12, engine, null, gltfManager),
+    new EnemyEntity('warlord', 55, 5, engine, null, gltfManager),
+    new EnemyEntity('orc', 60, 14, engine, null, gltfManager),
+    new EnemyEntity('orc', 26, 22, engine, null, gltfManager),
 
     // Elven Barrow Ruins (West: -52, -8)
-    new EnemyEntity('wight', -45, -6, engine),
-    new EnemyEntity('wight', -55, -13, engine),
-    new EnemyEntity('wight', -50, 0, engine),
+    new EnemyEntity('wight', -45, -6, engine, null, gltfManager),
+    new EnemyEntity('wight', -55, -13, engine, null, gltfManager),
+    new EnemyEntity('wight', -50, 0, engine, null, gltfManager),
 
     // Ancient Waystone Circle (North-West: -34, -56)
-    new EnemyEntity('wight', -30, -50, engine),
-    new EnemyEntity('orc', -39, -59, engine),
+    new EnemyEntity('wight', -30, -50, engine, null, gltfManager),
+    new EnemyEntity('orc', -39, -59, engine, null, gltfManager),
 
     // Watchtower of Caras-Vael Guardian (North: 0, -72)
-    new EnemyEntity('golem', 0, -59, engine),
+    new EnemyEntity('golem', 0, -59, engine, null, gltfManager),
 
     // Soaring Elder Fell-Drake Vaeloryx above the Vale!
-    new EnemyEntity('drake', 0, -35, engine),
+    new EnemyEntity('drake', 0, -35, engine, null, gltfManager),
+
+    // UNDERGROUND MINES OF KHAZAD-VAEL BOSS & GUARDIANS
+    new EnemyEntity('balrog', 0, -58, engine, dungeonY, gltfManager),
   ];
+  // Add 2 subterranean Dungeon Wights guarding the Hall of Pillars
+  const dw1 = new EnemyEntity('wight', -6, -4, engine, dungeonY, gltfManager);
+  const dw2 = new EnemyEntity('wight', 6, -12, engine, dungeonY, gltfManager);
+  dw1.zone = dw2.zone = 'dungeon';
+  dw1.mesh.visible = dw2.mesh.visible = false;
+  list.push(dw1, dw2);
   return list;
 }

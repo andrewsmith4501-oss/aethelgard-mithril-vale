@@ -1194,3 +1194,32 @@ body.touch-mode #shout-badge {
   #minimap-canvas { width: 84px; height: 84px; }
   .minimap-label { display: none; }
 }
+
+/* Aegis Ward Screen Aura & New Spell Icons */
+.slot-icon.ward { color: #74f2ce; }
+.slot-icon.meteor { color: #ff6224; }
+
+#ward-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 3;
+  background: radial-gradient(circle, transparent 58%, rgba(64, 232, 198, 0.28) 100%);
+  box-shadow: inset 0 0 42px rgba(82, 238, 210, 0.34);
+  transition: opacity 0.25s ease;
+}
+
+#ward-overlay.active {
+  opacity: 1;
+}
+
+/* Compact Spell Dock for 7 Spells */
+#spell-dock {
+  gap: 4px;
+}
+
+.spell-slot {
+  padding: 4px 10px;
+  font-size: 11px;
+}

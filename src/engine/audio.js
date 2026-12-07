@@ -678,6 +678,76 @@ export class FantasyAudioEngine {
     src.start(now, 0, 2.6);
   }
 
+  playHoofbeat(surface = 'grass', gallop = false) {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+    // Double-tap equine hoof cadence ("clip-clop!")
+    [0, gallop ? 0.095 : 0.13].forEach((offset, idx) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      const baseF = surface === 'stone' ? 320 : 165;
+      osc.frequency.setValueAtTime(baseF + idx * 35 + Math.random() * 25, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(52, now + offset + 0.065);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(gallop ? 0.28 : 0.18, now + offset);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.075);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.08);
+    });
+  }
+
+  playWardChime() {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + i * 0.04);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.16, now + i * 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.9);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      g.connect(this.reverbNode);
+      osc.start(now + i * 0.04);
+      osc.stop(now + i * 0.04 + 0.95);
+    });
+  }
+
+  playMeteorImpact() {
+    if (!this.initialized) return;
+    const now = this.ctx.currentTime;
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, now);
+    sub.frequency.exponentialRampToValueAtTime(22, now + 1.1);
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.9, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+    sub.connect(sg);
+    sg.connect(this.sfxGain);
+    sg.connect(this.reverbNode);
+    sub.start(now);
+    sub.stop(now + 1.2);
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1200, now);
+    lp.frequency.exponentialRampToValueAtTime(90, now + 1.1);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.68, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+    src.connect(lp);
+    lp.connect(ng);
+    ng.connect(this.sfxGain);
+    ng.connect(this.reverbNode);
+    src.start(now, 0, 1.2);
+  }
+
   playFanfare(major = false) {
     if (!this.initialized) return;
     const now = this.ctx.currentTime;
