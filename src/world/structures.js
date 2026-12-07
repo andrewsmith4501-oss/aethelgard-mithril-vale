@@ -249,23 +249,78 @@ export function buildWorldStructures(engine) {
     bench.receiveShadow = true;
     scene.add(bench);
 
-    // Weathered Wooden Waypost
-    const postX = cx - 1.5, postZ = cz - 7.5;
+    // Detailed Medieval Timber Waypost with Carved Arrow Boards & Hanging Wrought-Iron Lantern
+    const postX = cx - 2.2, postZ = cz - 7.8;
     const postY = getTerrainHeight(postX, postZ);
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 2.9, 8), woodMat);
-    post.position.set(postX, postY + 1.45, postZ);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.125, 3.1, 8), barkMat);
+    post.position.set(postX, postY + 1.55, postZ);
     post.castShadow = true;
     scene.add(post);
-    const sign1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.26, 0.07), woodMat);
-    sign1.position.set(postX + 0.35, postY + 2.4, postZ);
-    sign1.rotation.y = -0.3;
+
+    const ironCap = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.16, 6), ironMat);
+    ironCap.position.set(postX, postY + 3.16, postZ);
+    scene.add(ironCap);
+
+    // Pointed carved directional signboards
+    const arrowShape = new THREE.Shape();
+    arrowShape.moveTo(-0.55, -0.11);
+    arrowShape.lineTo(0.45, -0.11);
+    arrowShape.lineTo(0.68, 0.0);
+    arrowShape.lineTo(0.45, 0.11);
+    arrowShape.lineTo(-0.55, 0.11);
+    arrowShape.closePath();
+    const arrowGeo = new THREE.ExtrudeGeometry(arrowShape, { depth: 0.045, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 1 });
+    arrowGeo.center();
+
+    const sign1 = new THREE.Mesh(arrowGeo, woodMat);
+    sign1.position.set(postX + 0.35, postY + 2.55, postZ);
+    sign1.rotation.y = -0.35;
     sign1.castShadow = true;
     scene.add(sign1);
-    const sign2 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.26, 0.07), woodMat);
-    sign2.position.set(postX - 0.3, postY + 2.0, postZ);
-    sign2.rotation.y = 0.45;
+
+    const sign2 = new THREE.Mesh(arrowGeo, woodMat);
+    sign2.position.set(postX - 0.32, postY + 2.15, postZ);
+    sign2.rotation.y = Math.PI + 0.42;
     sign2.castShadow = true;
     scene.add(sign2);
+
+    // Hanging Wrought-Iron Wayfarer Lantern with warm glass glow
+    const armBeam = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.06, 0.06), ironMat);
+    armBeam.position.set(postX + 0.32, postY + 2.92, postZ);
+    scene.add(armBeam);
+    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.28, 5), ironMat);
+    chain.position.set(postX + 0.58, postY + 2.76, postZ);
+    scene.add(chain);
+    const lanternGlass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.072, 0.22, 6),
+      new THREE.MeshStandardMaterial({ color: 0xffe4a0, emissive: 0xff9b28, emissiveIntensity: 2.4, roughness: 0.2 })
+    );
+    lanternGlass.position.set(postX + 0.58, postY + 2.52, postZ);
+    scene.add(lanternGlass);
+    const lanternRoof = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.12, 6), ironMat);
+    lanternRoof.position.set(postX + 0.58, postY + 2.66, postZ);
+    scene.add(lanternRoof);
+    const lanternLight = new THREE.PointLight(0xff9b38, 4.2, 12, 1.6);
+    lanternLight.position.set(postX + 0.58, postY + 2.48, postZ);
+    scene.add(lanternLight);
+    animatedLights.push({ light: lanternLight, baseIntensity: 4.2, phase: 4.1 });
+
+    // Rising Campfire Ember Sparks & Wood Smoke Plume
+    const emberCount = 26;
+    const emberPos = new Float32Array(emberCount * 3);
+    for (let i = 0; i < emberCount; i++) {
+      emberPos[i * 3] = fireX + (Math.random() - 0.5) * 0.9;
+      emberPos[i * 3 + 1] = fireY + 0.5 + Math.random() * 5.5;
+      emberPos[i * 3 + 2] = fireZ + (Math.random() - 0.5) * 0.9;
+    }
+    const emberGeo = new THREE.BufferGeometry();
+    emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+    const campEmbers = new THREE.Points(
+      emberGeo,
+      new THREE.PointsMaterial({ color: 0xffa638, size: 0.09, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    scene.add(campEmbers);
+    animatedObjects.push({ isEmbers: true, points: campEmbers, baseX: fireX, baseY: fireY + 0.4, baseZ: fireZ });
   }
 
   // =========================================================================
@@ -788,8 +843,22 @@ export function buildWorldStructures(engine) {
         item.light.intensity = item.baseIntensity * (1 + flicker);
       }
       for (const obj of animatedObjects) {
-        obj.mesh.position.y = obj.baseY + Math.sin(elapsed * obj.speed) * 0.42;
-        obj.mesh.rotation.y += dt * obj.rotSpeed;
+        if (obj.isEmbers) {
+          const ep = obj.points.geometry.attributes.position;
+          for (let i = 0; i < ep.count; i++) {
+            let y = ep.getY(i) + dt * (1.2 + (i % 3) * 0.45);
+            let x = ep.getX(i) + Math.sin(elapsed * 2.5 + i) * dt * 0.35;
+            if (y > obj.baseY + 5.8) {
+              y = obj.baseY + Math.random() * 0.4;
+              x = obj.baseX + (Math.random() - 0.5) * 0.7;
+            }
+            ep.setXYZ(i, x, y, obj.baseZ + Math.cos(elapsed * 2.1 + i) * 0.35);
+          }
+          ep.needsUpdate = true;
+        } else {
+          obj.mesh.position.y = obj.baseY + Math.sin(elapsed * obj.speed) * 0.42;
+          obj.mesh.rotation.y += dt * obj.rotSpeed;
+        }
       }
       motes.rotation.y += dt * 0.01;
       grassUniforms.uTime.value = elapsed;

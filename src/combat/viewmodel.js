@@ -410,30 +410,37 @@ export class FirstPersonViewmodel {
     wrist.rotation.set(0.8, 0.2, -0.15);
     this.handPivot.add(wrist);
 
-    // Sculpted Palm + Articulated Curved Casting Fingers
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.036, 0.092), leatherMat);
+    // Sculpted Rounded Plated Gauntlet Palm + Articulated Fingers (no blocky box!)
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), leatherMat);
+    palm.scale.set(1.02, 0.42, 1.15);
     palm.position.set(0.01, -0.04, -0.02);
     palm.rotation.set(0.28, 0.18, 0.12);
     this.handPivot.add(palm);
+
+    // Steel knuckle guard plate across back of gauntlet
+    const knucklePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.095, 8), armorMat);
+    knucklePlate.rotation.z = Math.PI / 2;
+    knucklePlate.position.set(0.01, -0.032, -0.062);
+    this.handPivot.add(knucklePlate);
 
     const fingerOffsets = [-0.032, -0.011, 0.011, 0.032];
     fingerOffsets.forEach((fx, i) => {
       const fGrp = new THREE.Group();
       fGrp.position.set(0.01 + fx, -0.028, -0.068);
-      fGrp.rotation.x = 0.58 + (i === 0 || i === 3 ? 0.16 : 0);
-      const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.01, 0.046, 7), armorMat);
+      fGrp.rotation.x = 0.52 + (i === 0 || i === 3 ? 0.16 : 0);
+      const seg1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.0085, 0.032, 4, 8), armorMat);
       seg1.position.y = 0.022;
       fGrp.add(seg1);
-      const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.0085, 0.038, 7), leatherMat);
-      seg2.position.set(0, 0.052, 0.012);
-      seg2.rotation.x = 0.55;
+      const seg2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.0072, 0.026, 4, 8), leatherMat);
+      seg2.position.set(0, 0.050, 0.014);
+      seg2.rotation.x = 0.58;
       fGrp.add(seg2);
       this.handPivot.add(fGrp);
     });
 
-    // Thumb curving inward
-    const thumb = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.011, 0.05, 7), leatherMat);
-    thumb.position.set(0.058, -0.02, -0.022);
+    // Articulated armored thumb
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.009, 0.036, 4, 8), leatherMat);
+    thumb.position.set(0.056, -0.02, -0.022);
     thumb.rotation.set(0.4, 0.2, -0.68);
     this.handPivot.add(thumb);
 

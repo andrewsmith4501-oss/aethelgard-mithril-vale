@@ -1158,3 +1158,39 @@ body.touch-mode #shout-badge {
   18% { opacity: 1; transform: translate(-50%, -70%) scale(1.12); }
   100% { opacity: 0; transform: translate(-50%, -170%) scale(0.95); }
 }
+
+/* Obsidian-Gold Circular Minimap Radar */
+#minimap-wrap {
+  position: absolute;
+  top: 204px;
+  right: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+#minimap-canvas {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(216, 180, 103, 0.58);
+  background: rgba(8, 12, 18, 0.78);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.65), inset 0 0 14px rgba(216, 180, 103, 0.12);
+}
+
+.minimap-label {
+  font-family: 'Cinzel', serif;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: rgba(216, 180, 103, 0.78);
+  text-shadow: 0 1px 4px #000;
+}
+
+@media (max-width: 860px) {
+  #minimap-wrap { top: 158px; right: 12px; }
+  #minimap-canvas { width: 84px; height: 84px; }
+  .minimap-label { display: none; }
+}

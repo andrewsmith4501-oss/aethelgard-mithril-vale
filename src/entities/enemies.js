@@ -251,70 +251,139 @@ function buildGolemMesh(textures) {
   return { grp, armPivot, leftLeg, rightLeg };
 }
 
-function buildFellDrakeMesh() {
+function createDragonWingGeometry() {
+  // Sculpted scalloped bat-like dragon wing membrane (replaces flat rectangle!)
+  const s = new THREE.Shape();
+  s.moveTo(0, 0.8);
+  s.quadraticCurveTo(3.2, 2.2, 7.6, 1.5);      // Leading wing-arm edge
+  s.quadraticCurveTo(9.4, 0.6, 10.2, -0.8);    // Wingtip claw point
+  s.quadraticCurveTo(8.1, -1.2, 7.1, -3.2);    // Scallop 1
+  s.quadraticCurveTo(5.2, -1.7, 4.2, -3.6);    // Scallop 2
+  s.quadraticCurveTo(2.4, -1.8, 1.4, -3.2);    // Scallop 3
+  s.quadraticCurveTo(0.4, -1.6, 0, -1.4);      // Trailing flank root
+  s.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(s, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 1 });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
+function buildFellDrakeMesh(textures) {
   const grp = new THREE.Group();
-  const scaleMat = new THREE.MeshStandardMaterial({ color: 0x261a1d, roughness: 0.65, metalness: 0.35 });
+  const scaleMat = new THREE.MeshStandardMaterial({
+    map: textures.rock.map,
+    normalMap: textures.rock.normalMap,
+    color: 0x22191c,
+    roughness: 0.56,
+    metalness: 0.42,
+  });
+  const boneMat = new THREE.MeshStandardMaterial({ color: 0x3b2c2a, roughness: 0.65, metalness: 0.25 });
   const membraneMat = new THREE.MeshStandardMaterial({
-    color: 0x5c231c,
-    roughness: 0.8,
+    map: textures.bark.map,
+    color: 0x4f1e18,
+    roughness: 0.78,
+    metalness: 0.1,
     side: THREE.DoubleSide,
   });
-  const fireMat = new THREE.MeshBasicMaterial({ color: 0xff7722 });
+  const fireMat = new THREE.MeshBasicMaterial({ color: 0xff7b22 });
 
-  // Dragon Body & Neck
-  const body = new THREE.Mesh(new THREE.ConeGeometry(1.4, 6.2, 7), scaleMat);
-  body.rotation.x = Math.PI / 2;
-  body.castShadow = true;
-  grp.add(body);
+  // Muscular Barrel Chest & Tapered Dragon Torso
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(1.55, 12, 10), scaleMat);
+  chest.scale.set(0.92, 0.88, 1.85);
+  chest.position.set(0, 0, 0.6);
+  chest.castShadow = true;
+  grp.add(chest);
 
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.9, 3.2, 7), scaleMat);
-  neck.rotation.x = Math.PI / 2.4;
-  neck.position.set(0, 0.6, 3.6);
-  grp.add(neck);
+  const hind = new THREE.Mesh(new THREE.ConeGeometry(1.25, 4.2, 10), scaleMat);
+  hind.rotation.x = -Math.PI / 2;
+  hind.position.set(0, -0.1, -2.6);
+  grp.add(hind);
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.95, 2.1), scaleMat);
-  head.position.set(0, 1.0, 5.4);
-  grp.add(head);
+  // Sinuous Curved Dragon Neck (2 segments)
+  const neck1 = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.96, 2.2, 9), scaleMat);
+  neck1.rotation.x = Math.PI / 2.6;
+  neck1.position.set(0, 0.55, 3.0);
+  grp.add(neck1);
 
-  // Glowing molten eyes & fiery throat
+  const neck2 = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.68, 2.1, 9), scaleMat);
+  neck2.rotation.x = Math.PI / 2.2;
+  neck2.position.set(0, 1.12, 4.8);
+  grp.add(neck2);
+
+  // Sculpted Horned Dragon Skull & Glowing Maw
+  const skull = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.4, 7), scaleMat);
+  skull.rotation.x = Math.PI / 2;
+  skull.scale.set(0.9, 1.0, 0.62);
+  skull.position.set(0, 1.38, 6.45);
+  grp.add(skull);
+
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.22, 1.45), scaleMat);
+  jaw.position.set(0, 1.06, 6.15);
+  jaw.rotation.x = 0.14;
+  grp.add(jaw);
+
+  const mawGlow = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), fireMat);
+  mawGlow.position.set(0, 1.18, 6.1);
+  grp.add(mawGlow);
+
   for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), fireMat);
-    eye.position.set(s * 0.45, 1.25, 5.9);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), fireMat);
+    eye.position.set(s * 0.40, 1.50, 6.45);
     grp.add(eye);
-    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.3, 5), scaleMat);
-    horn.position.set(s * 0.48, 1.65, 4.6);
-    horn.rotation.x = -0.8;
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.15, 1.75, 6), boneMat);
+    horn.position.set(s * 0.44, 1.92, 5.15);
+    horn.rotation.set(-0.92, 0, s * -0.25);
     grp.add(horn);
   }
 
-  // Tail
-  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.75, 7.2, 6), scaleMat);
+  // Dorsal Spine Ridge Plates along back & tail
+  for (let i = 0; i < 8; i++) {
+    const ridge = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.72 - i * 0.05, 5), boneMat);
+    ridge.position.set(0, 1.18 - i * 0.14, 2.4 - i * 1.15);
+    ridge.rotation.x = -0.35;
+    grp.add(ridge);
+  }
+
+  // Long Sweeping Tail + Obsidian Spade Tip
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.62, 7.6, 8), scaleMat);
   tail.rotation.x = -Math.PI / 2;
-  tail.position.set(0, 0, -5.8);
+  tail.position.set(0, -0.2, -7.8);
   grp.add(tail);
 
-  // Articulated Left & Right Wings
-  const wingGeo = new THREE.PlaneGeometry(7.8, 4.2, 2, 1);
-  wingGeo.rotateX(-Math.PI / 2);
+  const spade = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), boneMat);
+  spade.scale.set(1.2, 0.22, 1.8);
+  spade.position.set(0, -0.2, -11.5);
+  grp.add(spade);
 
-  const leftWingPivot = new THREE.Group();
-  leftWingPivot.position.set(-1.1, 0.4, 0.8);
-  const leftWing = new THREE.Mesh(wingGeo, membraneMat);
-  leftWing.position.set(-3.9, 0, -0.4);
-  leftWing.castShadow = true;
-  leftWingPivot.add(leftWing);
+  // Scalloped Bat-Membrane Articulated Wings
+  const wingGeo = createDragonWingGeometry();
 
   const rightWingPivot = new THREE.Group();
-  rightWingPivot.position.set(1.1, 0.4, 0.8);
+  rightWingPivot.position.set(0.95, 0.65, 1.0);
   const rightWing = new THREE.Mesh(wingGeo, membraneMat);
-  rightWing.position.set(3.9, 0, -0.4);
   rightWing.castShadow = true;
   rightWingPivot.add(rightWing);
+  // Leading wing bone spar
+  const rightBone = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.19, 8.2, 6), boneMat);
+  rightBone.rotation.z = Math.PI / 2;
+  rightBone.position.set(4.1, 0.05, 1.2);
+  rightWingPivot.add(rightBone);
+
+  const leftWingPivot = new THREE.Group();
+  leftWingPivot.position.set(-0.95, 0.65, 1.0);
+  const leftWing = new THREE.Mesh(wingGeo, membraneMat);
+  leftWing.scale.x = -1;
+  leftWing.castShadow = true;
+  leftWingPivot.add(leftWing);
+  const leftBone = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.19, 8.2, 6), boneMat);
+  leftBone.rotation.z = Math.PI / 2;
+  leftBone.position.set(-4.1, 0.05, 1.2);
+  leftWingPivot.add(leftBone);
 
   grp.add(leftWingPivot, rightWingPivot);
 
   const fireLight = new THREE.PointLight(0xff6622, 14, 34, 1.3);
-  fireLight.position.set(0, 0.6, 5.8);
+  fireLight.position.set(0, 1.0, 6.2);
   grp.add(fireLight);
 
   return { grp, leftWingPivot, rightWingPivot };
@@ -363,7 +432,7 @@ export class EnemyEntity {
       this.leftLeg = parts.leftLeg;
       this.rightLeg = parts.rightLeg;
     } else if (type === 'drake') {
-      const parts = buildFellDrakeMesh();
+      const parts = buildFellDrakeMesh(engine.textures);
       this.mesh = parts.grp;
       this.leftWingPivot = parts.leftWingPivot;
       this.rightWingPivot = parts.rightWingPivot;

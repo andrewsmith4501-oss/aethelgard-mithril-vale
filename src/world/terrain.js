@@ -212,18 +212,24 @@ export function buildTerrain(engine) {
         '#include <map_fragment>',
         `
         #include <map_fragment>
-        vec2 rockUv = vWorldPos.xz * 0.085 + vec2(vWorldPos.y * 0.06, 0.0);
+        // Macro world-space variation to completely eliminate visible tiling
+        float macroVar = 0.86 + 0.28 * sin(vWorldPos.x * 0.045 + cos(vWorldPos.z * 0.038) * 2.0);
+        vec2 rockUv = vWorldPos.xz * 0.085 + vec2(vWorldPos.y * 0.075, 0.0);
         vec3 rockTex = texture2D(uRockMap, rockUv).rgb;
-        vec3 snowTex = texture2D(uSnowMap, vWorldPos.xz * 0.06).rgb;
+        // Geological horizontal strata bands on steep mountain rock
+        float strata = 0.84 + 0.24 * sin(vWorldPos.y * 1.35 + vWorldPos.x * 0.08);
+        rockTex *= strata;
+        vec3 snowTex = texture2D(uSnowMap, vWorldPos.xz * 0.055).rgb;
         float slopeAmt = smoothstep(0.14, 0.42, 1.0 - vWorldNorm.y);
         float heightRock = smoothstep(13.0, 24.0, vWorldPos.y);
         float rockMask = clamp(max(slopeAmt, heightRock * 0.72), 0.0, 1.0);
-        float snowMask = smoothstep(20.0, 28.0, vWorldPos.y) * (1.0 - smoothstep(0.32, 0.62, 1.0 - vWorldNorm.y));
-        diffuseColor.rgb = mix(diffuseColor.rgb, rockTex * 1.15, rockMask * 0.85);
-        diffuseColor.rgb = mix(diffuseColor.rgb, snowTex * 1.15, snowMask * 0.92);
-        // Darken wet lakeside rocks/pebbles
-        float wetMask = 1.0 - smoothstep(uWaterLevel, uWaterLevel + 0.85, vWorldPos.y);
-        diffuseColor.rgb *= mix(1.0, 0.62, wetMask);
+        float snowMask = smoothstep(19.5, 27.5, vWorldPos.y) * (1.0 - smoothstep(0.30, 0.58, 1.0 - vWorldNorm.y));
+        diffuseColor.rgb *= macroVar;
+        diffuseColor.rgb = mix(diffuseColor.rgb, rockTex * 1.12, rockMask * 0.88);
+        diffuseColor.rgb = mix(diffuseColor.rgb, snowTex * 1.12, snowMask * 0.94);
+        // Darken wet lakeside rocks/pebbles near Mirror-Mere shoreline
+        float wetMask = 1.0 - smoothstep(uWaterLevel, uWaterLevel + 0.95, vWorldPos.y);
+        diffuseColor.rgb *= mix(1.0, 0.58, wetMask);
         `
       );
   };
@@ -232,26 +238,39 @@ export function buildTerrain(engine) {
   terrainMesh.receiveShadow = true;
   engine.scene.add(terrainMesh);
 
-  // Photorealistic Mirror-Mere Glacial Alpine Water Shader
-  const waterGeo = new THREE.PlaneGeometry(170, 170, 64, 64);
+  // Photorealistic Mirror-Mere Glacial Alpine Water Shader with Shoreline Depth Foam
+  const waterGeo = new THREE.PlaneGeometry(170, 170, 84, 84);
   waterGeo.rotateX(-Math.PI / 2);
+  // Precompute exact terrain depth beneath every water vertex for realistic lapping shoreline foam!
+  const wPos = waterGeo.attributes.position;
+  const depths = new Float32Array(wPos.count);
+  for (let i = 0; i < wPos.count; i++) {
+    const wx = wPos.getX(i) + 6;
+    const wz = wPos.getZ(i) + 20;
+    depths[i] = Math.max(0, WATER_LEVEL - getTerrainHeight(wx, wz));
+  }
+  waterGeo.setAttribute('aDepth', new THREE.BufferAttribute(depths, 1));
+
   const waterMat = new THREE.ShaderMaterial({
     transparent: true,
     uniforms: {
       uTime: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.4, 0.6, -0.6).normalize() },
       uSkyColor: { value: new THREE.Color(0x9cb4c8) },
-      uDeepColor: { value: new THREE.Color(0x0b1f2c) },
-      uShallowColor: { value: new THREE.Color(0x214a52) },
+      uDeepColor: { value: new THREE.Color(0x091b26) },
+      uShallowColor: { value: new THREE.Color(0x1f4952) },
     },
     vertexShader: `
       uniform float uTime;
+      attribute float aDepth;
       varying vec3 vWorldPos;
+      varying float vDepth;
       void main() {
         vec3 p = position;
-        float w = sin(dot(p.xz, vec2(0.35, 0.22)) + uTime * 1.3) * 0.05
-                + cos(dot(p.xz, vec2(-0.28, 0.41)) - uTime * 1.05) * 0.04;
-        p.y += w;
+        float w = sin(dot(p.xz, vec2(0.35, 0.22)) + uTime * 1.3) * 0.045
+                + cos(dot(p.xz, vec2(-0.28, 0.41)) - uTime * 1.05) * 0.035;
+        p.y += w * clamp(aDepth * 1.5, 0.15, 1.0);
+        vDepth = aDepth;
         vec4 wp = modelMatrix * vec4(p, 1.0);
         vWorldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -264,6 +283,7 @@ export function buildTerrain(engine) {
       uniform vec3 uDeepColor;
       uniform vec3 uShallowColor;
       varying vec3 vWorldPos;
+      varying float vDepth;
 
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
@@ -276,7 +296,6 @@ export function buildTerrain(engine) {
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         vec2 p = vWorldPos.xz;
 
-        // Multi-scale realistic capillary wave normal perturbation
         float n1 = noise(p * 0.42 + vec2(uTime * 0.35, -uTime * 0.22));
         float n2 = noise(p * 1.15 - vec2(uTime * 0.52, uTime * 0.41));
         float n3 = noise(p * 2.8 + vec2(-uTime * 0.75, uTime * 0.6));
@@ -285,20 +304,26 @@ export function buildTerrain(engine) {
         float nz = (noise((p + vec2(0.0, eps)) * 0.9 - uTime * 0.31) - noise((p - vec2(0.0, eps)) * 0.9 - uTime * 0.31)) * 0.28 + (n2 - 0.5) * 0.07;
         vec3 N = normalize(vec3(nx, 1.0, nz));
 
-        // Accurate Schlick Fresnel reflection of sky & mountain horizon
         float cosTheta = max(dot(viewDir, N), 0.0);
         float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 4.2);
 
-        vec3 waterCol = mix(uDeepColor, uShallowColor, clamp(0.28 + n1 * 0.35, 0.0, 1.0));
-        vec3 reflectCol = mix(uSkyColor * 0.55, uSkyColor * 1.05, clamp(n1 * 0.5 + 0.4, 0.0, 1.0));
+        float shallowMix = clamp(1.0 - vDepth * 0.38, 0.0, 1.0);
+        vec3 waterCol = mix(uDeepColor, uShallowColor, clamp(0.24 + shallowMix * 0.55 + n1 * 0.22, 0.0, 1.0));
+        vec3 reflectCol = mix(uSkyColor * 0.52, uSkyColor * 1.04, clamp(n1 * 0.5 + 0.4, 0.0, 1.0));
         waterCol = mix(waterCol, reflectCol, clamp(fresnel * 0.92, 0.06, 0.88));
+
+        // Animated lapping shoreline foam where lake meets shore
+        float foamWave = sin(vDepth * 14.0 - uTime * 2.6 + n2 * 4.0) * 0.5 + 0.5;
+        float shoreFoam = (1.0 - smoothstep(0.0, 0.62, vDepth)) * smoothstep(0.35, 0.78, foamWave * (0.65 + n2 * 0.55));
+        waterCol = mix(waterCol, vec3(0.84, 0.90, 0.94), shoreFoam * 0.62);
 
         // Crisp photographic sun specular sparkles
         vec3 H = normalize(normalize(uSunDir) + viewDir);
-        float spec = pow(max(dot(N, H), 0.0), 260.0) * 2.4 + pow(max(dot(N, H), 0.0), 42.0) * 0.18;
+        float spec = pow(max(dot(N, H), 0.0), 260.0) * 2.5 + pow(max(dot(N, H), 0.0), 42.0) * 0.18;
         waterCol += vec3(1.0, 0.94, 0.80) * spec;
 
-        gl_FragColor = vec4(waterCol, 0.89);
+        float edgeAlpha = smoothstep(0.0, 0.22, vDepth) * 0.90 + shoreFoam * 0.22;
+        gl_FragColor = vec4(waterCol, clamp(edgeAlpha, 0.22, 0.93));
       }
     `
   });
