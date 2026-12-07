@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from '../world/terrain.js';
 
-export function buildInteractables(engine, beaconState) {
+export function buildInteractables(engine, beaconState, gltfManager = null, dungeon = null) {
   const { scene, textures } = engine;
   const items = [];
 
@@ -100,10 +100,14 @@ export function buildInteractables(engine, beaconState) {
     npc.add(gem);
 
     scene.add(npc);
+    if (gltfManager) {
+      gltfManager.attachOptionalGLTF(npc, 'alden', 'alden_ranger.glb', 1.0, 0);
+    }
 
     items.push({
       id: 'npc_alden',
       kind: 'npc',
+      zone: 'surface',
       label: 'Speak to Alden the Grey Ranger',
       pos: new THREE.Vector3(nx, ny + 1.2, nz),
       radius: 3.4,
@@ -309,11 +313,45 @@ export function buildInteractables(engine, beaconState) {
   items.push({
     id: 'signal_beacon',
     kind: 'beacon',
+    zone: 'surface',
     label: 'Ignite the Beacon of Caras-Vael',
     pos: beaconState.pos.clone(),
     radius: 4.5,
     done: false,
   });
+
+  // =========================================================================
+  // 6. MINES OF KHAZAD-VAEL DUNGEON PORTALS & MITHRIL HEART RELIC
+  // =========================================================================
+  if (dungeon) {
+    items.push({
+      id: 'enter_khazad',
+      kind: 'enter_dungeon',
+      zone: 'surface',
+      label: 'Enter the Mines of Khazad-Vael',
+      pos: dungeon.surfaceEnterInteractPos.clone(),
+      radius: 4.5,
+      done: false,
+    });
+    items.push({
+      id: 'exit_khazad',
+      kind: 'exit_dungeon',
+      zone: 'dungeon',
+      label: 'Ascend to the Mithril Vale',
+      pos: dungeon.dungeonExitInteractPos.clone(),
+      radius: 4.2,
+      done: false,
+    });
+    items.push({
+      id: 'mithril_heart',
+      kind: 'mithril_heart',
+      zone: 'dungeon',
+      label: 'Claim the Legendary Mithril Heart',
+      pos: dungeon.heartPos.clone(),
+      radius: 3.8,
+      done: false,
+    });
+  }
 
   return {
     items,

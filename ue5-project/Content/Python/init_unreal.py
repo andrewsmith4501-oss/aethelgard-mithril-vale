@@ -31,6 +31,19 @@ def register_aethelgard_menu():
         string="import build_mithril_vale; build_mithril_vale.build_level()"
     )
     aethelgard_menu.add_menu_entry("Scripts", entry)
+
+    entry2 = unreal.ToolMenuEntry(
+        name="BuildKhazadAndNiagara",
+        type=unreal.MultiBlockType.MENU_ENTRY
+    )
+    entry2.set_label("Build Megascans PBR, Niagara VFX & Mines of Khazad-Vael")
+    entry2.set_tool_tip("Generates M_Megascans_Master_PBR, Niagara VFX systems, and /Game/Maps/L_MinesOfKhazadVael.")
+    entry2.set_string_command(
+        type=unreal.ToolMenuStringCommandType.PYTHON,
+        custom_type="",
+        string="import build_megascans_and_niagara; build_megascans_and_niagara.build_expansion()"
+    )
+    aethelgard_menu.add_menu_entry("Scripts", entry2)
     menus.refresh_all_widgets()
     unreal.log("[Aethelgard] Registered toolbar menu: Aethelgard -> Build Mithril Vale Starter Level")
 

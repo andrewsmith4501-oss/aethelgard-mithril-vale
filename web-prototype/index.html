@@ -32,6 +32,7 @@
   <div id="shout-wave"></div>
   <div id="heal-flash"></div>
   <div id="frost-overlay"></div>
+  <div id="ward-overlay"></div>
 
   <!-- TITLE / CHARACTER CREATION OVERLAY -->
   <div id="title-screen" class="overlay-screen active">
@@ -80,15 +81,17 @@
       <div class="controls-strip">
         <span><b>WASD</b> Move</span>
         <span><b>Shift</b> Sprint</span>
+        <span><b>G</b> Mount Horse</span>
         <span><b>C</b> Dodge</span>
         <span><b>LMB</b> Attack (Hold: Heavy)</span>
         <span><b>RMB</b> Spell</span>
         <span><b>R</b> Switch Weapon</span>
         <span><b>F</b> Parry</span>
-        <span><b>1-5</b> Spells</span>
+        <span><b>1-7</b> Spells</span>
         <span><b>Q</b> Dragon Shout</span>
+        <span><b>E</b> Enter Dungeon / Interact</span>
         <span><b>V</b> Weather</span>
-        <span><b>T</b> Time</span>
+        <span><b>M</b> Radar</span>
         <span><b>Tab</b> Grimoire</span>
       </div>
     </div>
@@ -185,6 +188,16 @@
         <span class="slot-icon lightning">⚡</span>
         <span class="slot-name">Storm of Manwë</span>
       </div>
+      <div class="spell-slot" data-spell="5">
+        <span class="slot-key">6</span>
+        <span class="slot-icon ward">🛡</span>
+        <span class="slot-name">Aegis of Gondor</span>
+      </div>
+      <div class="spell-slot" data-spell="6">
+        <span class="slot-key">7</span>
+        <span class="slot-icon meteor">☄</span>
+        <span class="slot-name">Meteor of Morgoth</span>
+      </div>
     </div>
 
     <!-- Bottom-Center Skyrim Vitals (Magicka / Health / Stamina) + Shout -->
@@ -238,6 +251,7 @@
       <div id="mobile-top-buttons">
         <button id="mbtn-grimoire" class="mbtn-mini">GRIMOIRE</button>
         <button id="mbtn-weapon" class="mbtn-mini">WEAPON</button>
+        <button id="mbtn-horse" class="mbtn-mini">HORSE</button>
         <button id="mbtn-potion" class="mbtn-mini">POTION</button>
         <button id="mbtn-weather" class="mbtn-mini">WEATHER</button>
       </div>

@@ -10,6 +10,7 @@ export const LANDMARKS = [
   { id: 'outpost', name: 'Orc Raider Outpost', x: 56, z: 8, radius: 20, icon: '⚔', discovered: false },
   { id: 'waystones', name: 'Waystone Circle', x: -34, z: -56, radius: 18, icon: '✦', discovered: false },
   { id: 'watchtower', name: 'Watchtower of Caras-Vael', x: 0, z: -72, radius: 22, icon: '♜', discovered: false },
+  { id: 'khazad', name: 'Mines of Khazad-Vael', x: 34, z: -42, radius: 16, icon: '⛏', discovered: false },
 ];
 
 function hash(x, z) {
