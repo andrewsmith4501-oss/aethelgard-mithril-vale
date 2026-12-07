@@ -71,53 +71,76 @@ const ENEMY_CONFIGS = {
   },
 };
 
-function buildOrcMesh() {
+function buildOrcMesh(textures) {
   const grp = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0x3b4f32, roughness: 0.85 });
-  const armorMat = new THREE.MeshStandardMaterial({ color: 0x2f2d2c, metalness: 0.65, roughness: 0.45 });
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff4422 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x9aa4b2, metalness: 0.85, roughness: 0.25 });
+  const skinMat = new THREE.MeshStandardMaterial({ map: textures.bark.map, color: 0x3b4832, roughness: 0.86 });
+  const armorMat = new THREE.MeshStandardMaterial({
+    map: textures.mithril.map,
+    normalMap: textures.mithril.normalMap,
+    color: 0x2c2f34,
+    metalness: 0.78,
+    roughness: 0.46,
+  });
+  const leatherMat = new THREE.MeshStandardMaterial({ map: textures.bark.map, color: 0x3a281d, roughness: 0.88 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff4c24 });
+  const steelMat = new THREE.MeshStandardMaterial({ map: textures.mithril.map, color: 0xa2acb8, metalness: 0.9, roughness: 0.25 });
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.05, 0.56), armorMat);
-  torso.position.y = 1.25;
+  // Armored Iron Cuirass & Pauldrons
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.36, 0.96, 10), armorMat);
+  torso.position.y = 1.24;
+  torso.scale.set(1.12, 1.0, 0.72);
   torso.castShadow = true;
   grp.add(torso);
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.46), skinMat);
-  head.position.y = 2.02;
+  for (const side of [-1, 1]) {
+    const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65), armorMat);
+    pauldron.position.set(side * 0.56, 1.62, 0);
+    pauldron.rotation.z = side * -0.45;
+    pauldron.castShadow = true;
+    grp.add(pauldron);
+  }
+
+  // Sculpted Head & Iron Horned War-Helm
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), skinMat);
+  head.position.y = 1.96;
+  head.scale.set(0.95, 1.05, 1.0);
   head.castShadow = true;
   grp.add(head);
 
-  // Glowing crimson eyes
+  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.265, 10, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), armorMat);
+  helm.position.y = 2.01;
+  grp.add(helm);
+
   for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.05), eyeMat);
-    eye.position.set(s * 0.11, 2.08, 0.23);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), eyeMat);
+    eye.position.set(s * 0.09, 1.98, 0.22);
     grp.add(eye);
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.28, 6), leatherMat);
+    horn.position.set(s * 0.22, 2.16, 0.04);
+    horn.rotation.z = s * -0.65;
+    grp.add(horn);
   }
 
-  // Legs
-  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.78, 0.3), armorMat);
-  leftLeg.position.set(-0.24, 0.39, 0);
+  const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.80, 8), leatherMat);
+  leftLeg.position.set(-0.22, 0.40, 0);
   const rightLeg = leftLeg.clone();
-  rightLeg.position.x = 0.24;
+  rightLeg.position.x = 0.22;
   grp.add(leftLeg, rightLeg);
 
-  // Weapon Arm Pivot
   const armPivot = new THREE.Group();
-  armPivot.position.set(0.62, 1.55, 0);
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, 0.26), skinMat);
-  arm.position.y = -0.3;
+  armPivot.position.set(0.58, 1.54, 0);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.10, 0.72, 8), skinMat);
+  arm.position.y = -0.32;
   armPivot.add(arm);
 
-  // Jagged Orc Cleaver
-  const cleaver = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 0.22), steelMat);
+  const cleaver = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.12, 0.18), steelMat);
   cleaver.position.set(0, -0.78, 0.35);
   cleaver.rotation.x = Math.PI / 2.6;
   armPivot.add(cleaver);
   grp.add(armPivot);
 
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, 0.26), skinMat);
-  leftArm.position.set(-0.62, 1.25, 0);
+  const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.10, 0.72, 8), skinMat);
+  leftArm.position.set(-0.58, 1.24, 0);
   grp.add(leftArm);
 
   return { grp, armPivot, leftLeg, rightLeg };
@@ -323,7 +346,7 @@ export class EnemyEntity {
     this.provoked = false;
 
     if (type === 'orc' || type === 'warlord') {
-      const parts = buildOrcMesh();
+      const parts = buildOrcMesh(engine.textures);
       this.mesh = parts.grp;
       if (type === 'warlord') this.mesh.scale.setScalar(1.32);
       this.armPivot = parts.armPivot;

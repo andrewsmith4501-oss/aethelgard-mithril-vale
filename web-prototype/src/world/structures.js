@@ -1,48 +1,100 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getTerrainHeight, WATER_LEVEL } from './terrain.js';
+import { createRealisticFireMaterial } from '../engine/renderer.js';
+
+// Build a single merged multi-bough realistic Nordic Spruce canopy geometry (12 drooping crossed bough cards)
+function createRealisticPineCanopyGeometry() {
+  const parts = [];
+  const tiers = [
+    { y: 3.6, radius: 1.55, w: 3.1, h: 2.5, tilt: 0.52, count: 4, offset: 0.0 },
+    { y: 5.5, radius: 1.25, w: 2.6, h: 2.2, tilt: 0.48, count: 4, offset: 0.4 },
+    { y: 7.3, radius: 0.90, w: 2.0, h: 1.9, tilt: 0.42, count: 3, offset: 0.8 },
+    { y: 8.8, radius: 0.45, w: 1.35, h: 1.7, tilt: 0.30, count: 3, offset: 0.2 },
+  ];
+
+  for (const tier of tiers) {
+    for (let i = 0; i < tier.count; i++) {
+      const a = (i / tier.count) * Math.PI * 2 + tier.offset;
+      const card = new THREE.PlaneGeometry(tier.w, tier.h);
+      // Tilt outward like drooping evergreen boughs
+      card.rotateX(-tier.tilt);
+      card.rotateY(a);
+      card.translate(Math.sin(a) * tier.radius * 0.45, tier.y, Math.cos(a) * tier.radius * 0.45);
+      parts.push(card);
+    }
+  }
+  // Vertical crossed spire top cards so silhouettes read richly from every angle
+  for (let i = 0; i < 2; i++) {
+    const top = new THREE.PlaneGeometry(1.6, 2.6);
+    top.rotateY(i * Math.PI * 0.5);
+    top.translate(0, 9.6, 0);
+    parts.push(top);
+  }
+  return mergeGeometries(parts, false);
+}
+
+// Crossed X-card geometry for realistic wild highland grass clumps
+function createCrossedGrassGeometry() {
+  const a = new THREE.PlaneGeometry(1.15, 0.92);
+  a.translate(0, 0.44, 0);
+  const b = new THREE.PlaneGeometry(1.15, 0.92);
+  b.rotateY(Math.PI / 3);
+  b.translate(0, 0.44, 0);
+  const c = new THREE.PlaneGeometry(1.15, 0.92);
+  c.rotateY((2 * Math.PI) / 3);
+  c.translate(0, 0.44, 0);
+  return mergeGeometries([a, b, c], false);
+}
 
 export function buildWorldStructures(engine) {
   const { scene, textures } = engine;
-  const colliders = []; // { x, z, r }
+  const colliders = [];
   const animatedLights = [];
   const animatedObjects = [];
+  const fireMaterials = [];
 
-  // Shared PBR Materials
+  // Shared Photorealistic PBR Materials
   const elvenStoneMat = new THREE.MeshStandardMaterial({
     map: textures.elven_stone.map,
     normalMap: textures.elven_stone.normalMap,
+    normalScale: new THREE.Vector2(1.4, 1.4),
     roughnessMap: textures.elven_stone.roughnessMap,
-    roughness: 0.72,
-    metalness: 0.08,
+    roughness: 0.78,
+    metalness: 0.05,
   });
 
   const darkStoneMat = new THREE.MeshStandardMaterial({
     map: textures.rock.map,
     normalMap: textures.rock.normalMap,
+    normalScale: new THREE.Vector2(1.5, 1.5),
     roughnessMap: textures.rock.roughnessMap,
-    color: 0x676d78,
-    roughness: 0.86,
-    metalness: 0.08,
+    color: 0x626770,
+    roughness: 0.88,
+    metalness: 0.06,
   });
 
   const woodMat = new THREE.MeshStandardMaterial({
     map: textures.wood.map,
     normalMap: textures.wood.normalMap,
+    normalScale: new THREE.Vector2(1.2, 1.2),
     roughnessMap: textures.wood.roughnessMap,
-    roughness: 0.85,
+    roughness: 0.86,
   });
 
   const barkMat = new THREE.MeshStandardMaterial({
     map: textures.bark.map,
     normalMap: textures.bark.normalMap,
-    roughness: 0.92,
+    normalScale: new THREE.Vector2(1.4, 1.4),
+    roughness: 0.94,
   });
 
-  const mithrilTrimMat = new THREE.MeshStandardMaterial({
+  const ironMat = new THREE.MeshStandardMaterial({
     map: textures.mithril.map,
     normalMap: textures.mithril.normalMap,
-    roughness: 0.25,
-    metalness: 0.88,
+    color: 0x3b4048,
+    roughness: 0.46,
+    metalness: 0.82,
   });
 
   const runeGlowCyan = new THREE.MeshStandardMaterial({
@@ -55,43 +107,69 @@ export function buildWorldStructures(engine) {
   const runeGlowGold = new THREE.MeshStandardMaterial({
     color: 0xffd27a,
     emissive: 0xff9b26,
-    emissiveIntensity: 2.2,
+    emissiveIntensity: 2.0,
     roughness: 0.2,
   });
 
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffaa33 });
+  const warmFireMat = createRealisticFireMaterial(0xfff4cc, 0xff7718, 0x9c1b06);
+  const soulFireMat = createRealisticFireMaterial(0xdcfaff, 0x2ec8ff, 0x0b3a8a);
+  fireMaterials.push(warmFireMat, soulFireMat);
 
   function addCollider(x, z, r) {
     colliders.push({ x, z, r });
+  }
+
+  // Realistic volumetric crossed-plane shader fire (zero cartoon cones!)
+  function createShaderFlame(width, height, isSoulFire = false) {
+    const grp = new THREE.Group();
+    const mat = isSoulFire ? soulFireMat : warmFireMat;
+    const geo = new THREE.PlaneGeometry(width, height);
+    geo.translate(0, height * 0.45, 0);
+    for (let i = 0; i < 3; i++) {
+      const p = new THREE.Mesh(geo, mat);
+      p.rotation.y = (i / 3) * Math.PI;
+      grp.add(p);
+    }
+    return grp;
   }
 
   function addBrazier(x, y, z, colorHex = 0xff7b29, isSoulFire = false) {
     const grp = new THREE.Group();
     grp.position.set(x, y, z);
 
-    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 0.9, 8), darkStoneMat);
-    stand.position.y = 0.45;
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 0.88, 10), darkStoneMat);
+    stand.position.y = 0.44;
     stand.castShadow = true;
     stand.receiveShadow = true;
     grp.add(stand);
 
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.35, 0.35, 8), mithrilTrimMat);
-    bowl.position.y = 1.0;
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.34, 0.36, 10), ironMat);
+    bowl.position.y = 0.98;
     grp.add(bowl);
 
-    const fireCore = new THREE.Mesh(
-      new THREE.ConeGeometry(0.38, 0.82, 7),
-      new THREE.MeshBasicMaterial({ color: isSoulFire ? 0x6be8ff : 0xffaa33 })
+    // Glowing coal bed
+    const coals = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.54, 0.54, 0.08, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0x24140e,
+        emissive: isSoulFire ? 0x1ca8e0 : 0xd93d08,
+        emissiveIntensity: 1.8,
+        roughness: 0.9,
+      })
     );
-    fireCore.position.y = 1.38;
-    grp.add(fireCore);
+    coals.position.y = 1.12;
+    grp.add(coals);
 
-    const light = new THREE.PointLight(colorHex, 7.5, 22, 1.5);
+    const fire = createShaderFlame(1.15, 1.45, isSoulFire);
+    fire.position.y = 1.12;
+    grp.add(fire);
+
+    const light = new THREE.PointLight(colorHex, 8.5, 22, 1.5);
     light.position.set(0, 1.9, 0);
     grp.add(light);
 
     scene.add(grp);
-    animatedLights.push({ light, baseIntensity: 7.5, mesh: fireCore, phase: Math.random() * 10 });
+    animatedLights.push({ light, baseIntensity: 8.5, phase: Math.random() * 10 });
     return grp;
   }
 
@@ -100,67 +178,93 @@ export function buildWorldStructures(engine) {
   // =========================================================================
   {
     const cx = 0, cz = 48;
-    const cy = getTerrainHeight(cx, cz);
 
-    // Warm stone campfire ring
+    // Realistic stone-ringed campfire with charred crossed logs & volumetric shader fire
     const fireX = cx + 3.2, fireZ = cz - 3.5;
     const fireY = getTerrainHeight(fireX, fireZ);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), darkStoneMat);
-      stone.position.set(fireX + Math.cos(a) * 0.85, fireY + 0.14, fireZ + Math.sin(a) * 0.85);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24 + (i % 2) * 0.06, 1), darkStoneMat);
+      stone.position.set(fireX + Math.cos(a) * 0.85, fireY + 0.12, fireZ + Math.sin(a) * 0.85);
+      stone.scale.set(1.1, 0.72, 1.0);
       stone.receiveShadow = true;
+      stone.castShadow = true;
       scene.add(stone);
     }
-    const campFire = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 7), flameMat);
-    campFire.position.set(fireX, fireY + 0.45, fireZ);
-    scene.add(campFire);
-    const campLight = new THREE.PointLight(0xff8433, 9.5, 24, 1.4);
-    campLight.position.set(fireX, fireY + 1.4, fireZ);
-    scene.add(campLight);
-    animatedLights.push({ light: campLight, baseIntensity: 9.5, mesh: campFire, phase: 1.2 });
+    // Charred firewood logs
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI + 0.3;
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.15, 7), barkMat);
+      log.position.set(fireX, fireY + 0.16, fireZ);
+      log.rotation.set(0.32, a, Math.PI / 2 - 0.25);
+      scene.add(log);
+    }
+    const emberBed = new THREE.Mesh(
+      new THREE.CircleGeometry(0.62, 12),
+      new THREE.MeshStandardMaterial({ color: 0x1a0d08, emissive: 0xe64a0a, emissiveIntensity: 2.2, roughness: 0.95 })
+    );
+    emberBed.rotation.x = -Math.PI / 2;
+    emberBed.position.set(fireX, fireY + 0.05, fireZ);
+    scene.add(emberBed);
 
-    // Ranger's Canvas Pavilion Tent
+    const campFire = createShaderFlame(1.35, 1.75, false);
+    campFire.position.set(fireX, fireY + 0.08, fireZ);
+    scene.add(campFire);
+
+    const campLight = new THREE.PointLight(0xff8433, 11.0, 26, 1.4);
+    campLight.position.set(fireX, fireY + 1.5, fireZ);
+    scene.add(campLight);
+    animatedLights.push({ light: campLight, baseIntensity: 11.0, phase: 1.2 });
+
+    // Weathered Canvas Ranger Tent
     const tentGrp = new THREE.Group();
     const tx = cx - 4.8, tz = cz + 1.2;
     tentGrp.position.set(tx, getTerrainHeight(tx, tz), tz);
     tentGrp.rotation.y = 0.42;
 
-    const tentMat = new THREE.MeshStandardMaterial({ color: 0x3b4d3e, roughness: 0.92, side: THREE.DoubleSide });
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.2, 2.7, 4), tentMat);
+    const tentMat = new THREE.MeshStandardMaterial({
+      map: textures.wood.map,
+      color: 0x525848,
+      roughness: 0.95,
+      side: THREE.DoubleSide,
+    });
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.2, 2.7, 6), tentMat);
     roof.position.y = 2.05;
-    roof.rotation.y = Math.PI / 4;
     roof.castShadow = true;
+    roof.receiveShadow = true;
     tentGrp.add(roof);
 
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.4, 6), woodMat);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.4, 7), woodMat);
     pole.position.y = 1.7;
     tentGrp.add(pole);
     scene.add(tentGrp);
     addCollider(tx, tz, 2.2);
 
-    // Timber log benches
-    const bench = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 2.6, 8), barkMat);
+    // Timber log bench
+    const bench = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 2.6, 10), barkMat);
     bench.rotation.z = Math.PI / 2;
     bench.rotation.y = 0.5;
-    bench.position.set(fireX + 1.9, fireY + 0.25, fireZ + 1.6);
+    bench.position.set(fireX + 1.9, fireY + 0.24, fireZ + 1.6);
     bench.castShadow = true;
+    bench.receiveShadow = true;
     scene.add(bench);
 
-    // Carved Wooden Signpost pointing toward landmarks
+    // Weathered Wooden Waypost
     const postX = cx - 1.5, postZ = cz - 7.5;
     const postY = getTerrainHeight(postX, postZ);
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 2.9, 6), woodMat);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 2.9, 8), woodMat);
     post.position.set(postX, postY + 1.45, postZ);
     post.castShadow = true;
     scene.add(post);
-    const sign1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.28, 0.08), woodMat);
+    const sign1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.26, 0.07), woodMat);
     sign1.position.set(postX + 0.35, postY + 2.4, postZ);
     sign1.rotation.y = -0.3;
+    sign1.castShadow = true;
     scene.add(sign1);
-    const sign2 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.28, 0.08), woodMat);
+    const sign2 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.26, 0.07), woodMat);
     sign2.position.set(postX - 0.3, postY + 2.0, postZ);
     sign2.rotation.y = 0.45;
+    sign2.castShadow = true;
     scene.add(sign2);
   }
 
@@ -174,72 +278,86 @@ export function buildWorldStructures(engine) {
     const towerGrp = new THREE.Group();
     towerGrp.position.set(wx, wy, wz);
 
-    // Grand octagonal stone plinth
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(8.8, 10.5, 2.4, 8), darkStoneMat);
+    // Stepped stone foundation plinth
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(8.8, 10.8, 2.6, 12), darkStoneMat);
     plinth.position.y = 1.0;
     plinth.receiveShadow = true;
     plinth.castShadow = true;
     towerGrp.add(plinth);
 
-    // Main Watchtower spire (soaring silhouette visible across entire Vale!)
-    const towerBody = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 5.4, 20, 8), elvenStoneMat);
+    // Main Watchtower keep with vertical stone buttresses
+    const towerBody = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 5.4, 20.5, 12), elvenStoneMat);
     towerBody.position.set(0, 11.5, -2.5);
     towerBody.castShadow = true;
     towerBody.receiveShadow = true;
     towerGrp.add(towerBody);
     addCollider(wx, wz - 2.5, 5.2);
 
-    // Crown battlements & Mithril spire fins
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 4.6, 2.2, 8), elvenStoneMat);
-    crown.position.set(0, 22.0, -2.5);
+    // 4 architectural corner stone buttresses
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const buttress = new THREE.Mesh(new THREE.BoxGeometry(1.3, 18.5, 1.8), darkStoneMat);
+      buttress.position.set(Math.cos(a) * 4.8, 10.5, -2.5 + Math.sin(a) * 4.8);
+      buttress.rotation.y = -a;
+      buttress.castShadow = true;
+      towerGrp.add(buttress);
+    }
+
+    // Lit warm amber arrow-slit windows
+    const windowGlow = new THREE.MeshBasicMaterial({ color: 0xffb854 });
+    for (const h of [8.5, 14.5]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.7, 0.2), windowGlow);
+      win.position.set(0, h, 2.55);
+      towerGrp.add(win);
+    }
+
+    // Battlements crown
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 4.6, 2.3, 12), elvenStoneMat);
+    crown.position.set(0, 22.2, -2.5);
     crown.castShadow = true;
     towerGrp.add(crown);
 
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const merlon = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.8, 0.8), elvenStoneMat);
-      merlon.position.set(Math.cos(a) * 4.9, 23.8, -2.5 + Math.sin(a) * 4.9);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const merlon = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.75, 0.78), elvenStoneMat);
+      merlon.position.set(Math.cos(a) * 5.05, 24.0, -2.5 + Math.sin(a) * 5.05);
       merlon.rotation.y = -a;
       merlon.castShadow = true;
       towerGrp.add(merlon);
     }
 
-    // Glowing Mithril Rune Archway flanking the Signal Beacon Altar
+    // Flanking stone pillars & Signal Beacon Altar
     for (const side of [-1, 1]) {
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 6.2, 8), elvenStoneMat);
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, 6.2, 10), elvenStoneMat);
       pillar.position.set(side * 4.2, 4.4, 4.4);
       pillar.castShadow = true;
       towerGrp.add(pillar);
       addCollider(wx + side * 4.2, wz + 4.4, 0.9);
     }
 
-    // Signal Beacon Altar in front of the Watchtower (interactable!)
-    const altar = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.7, 1.5, 8), darkStoneMat);
+    const altar = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.7, 1.5, 10), darkStoneMat);
     altar.position.set(0, 2.7, 4.6);
     altar.castShadow = true;
     towerGrp.add(altar);
 
-    const pyre = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 0.6, 0.6, 8), mithrilTrimMat);
+    const pyre = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 0.62, 0.6, 10), ironMat);
     pyre.position.set(0, 3.6, 4.6);
     towerGrp.add(pyre);
 
-    const beaconFlame = new THREE.Mesh(
-      new THREE.ConeGeometry(1.3, 4.5, 9),
-      new THREE.MeshBasicMaterial({ color: 0xffbb44 })
-    );
-    beaconFlame.position.set(0, 5.8, 4.6);
+    const beaconFlame = createShaderFlame(3.4, 6.4, false);
+    beaconFlame.position.set(0, 3.8, 4.6);
     beaconFlame.visible = false;
     towerGrp.add(beaconFlame);
 
     const beaconBeam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 1.2, 130, 12, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xffd57a, transparent: true, opacity: 0.34, side: THREE.DoubleSide })
+      new THREE.CylinderGeometry(0.45, 1.25, 130, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xffc766, transparent: true, opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
     );
     beaconBeam.position.set(0, 68, 4.6);
     beaconBeam.visible = false;
     towerGrp.add(beaconBeam);
 
-    const beaconLight = new THREE.PointLight(0xffaa33, 0, 75, 1.2);
+    const beaconLight = new THREE.PointLight(0xffaa33, 0, 80, 1.2);
     beaconLight.position.set(0, 7.5, 4.6);
     towerGrp.add(beaconLight);
 
@@ -254,29 +372,27 @@ export function buildWorldStructures(engine) {
   }
 
   // =========================================================================
-  // 3. ELVEN BARROW RUINS (West: -52, -8) — Tolkien Marble Arches & Soul Braziers
+  // 3. ELVEN BARROW RUINS (West: -52, -8)
   // =========================================================================
   {
     const rx = -52, rz = -8;
     const ry = getTerrainHeight(rx, rz);
 
-    // Circular marble ruin floor
-    const floor = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 12.2, 0.6, 16), elvenStoneMat);
+    const floor = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 12.2, 0.6, 18), elvenStoneMat);
     floor.position.set(rx, ry + 0.1, rz);
     floor.receiveShadow = true;
     scene.add(floor);
 
-    // Colonnade of intact and weathered broken Elven pillars
     const colCount = 10;
     for (let i = 0; i < colCount; i++) {
       const a = (i / colCount) * Math.PI * 2;
-      if (Math.abs(Math.sin(a)) < 0.25 && Math.cos(a) > 0) continue; // Entrance gap facing east
+      if (Math.abs(Math.sin(a)) < 0.25 && Math.cos(a) > 0) continue;
       const px = rx + Math.cos(a) * 9.5;
       const pz = rz + Math.sin(a) * 9.5;
       const broken = (i % 3 === 0);
       const colH = broken ? 3.8 + (i % 2) * 1.6 : 7.6;
 
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.64, colH, 10), elvenStoneMat);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.62, colH, 12), elvenStoneMat);
       col.position.set(px, ry + colH / 2 + 0.3, pz);
       col.castShadow = true;
       col.receiveShadow = true;
@@ -284,20 +400,18 @@ export function buildWorldStructures(engine) {
       addCollider(px, pz, 0.8);
 
       if (!broken) {
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 1.6), elvenStoneMat);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.48, 1.55), elvenStoneMat);
         cap.position.set(px, ry + colH + 0.5, pz);
         scene.add(cap);
       }
     }
 
-    // Grand broken Elven arch spanning the northern edge of the sanctum
     const lintel = new THREE.Mesh(new THREE.BoxGeometry(9.2, 1.2, 1.5), elvenStoneMat);
     lintel.position.set(rx, ry + 8.3, rz - 9.2);
     lintel.rotation.z = 0.04;
     lintel.castShadow = true;
     scene.add(lintel);
 
-    // Central sunken altar with glowing cyan soul braziers
     const altar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.3, 1.6), elvenStoneMat);
     altar.position.set(rx, ry + 0.9, rz);
     altar.castShadow = true;
@@ -314,16 +428,15 @@ export function buildWorldStructures(engine) {
     const ox = 56, oz = 8;
     const oy = getTerrainHeight(ox, oz);
 
-    // Jagged timber palisade ring with open west entrance
     const spikeCount = 26;
     for (let i = 0; i < spikeCount; i++) {
       const a = (i / spikeCount) * Math.PI * 2;
-      if (Math.cos(a) < -0.78) continue; // entrance gap
+      if (Math.cos(a) < -0.78) continue;
       const sx = ox + Math.cos(a) * 11.5;
       const sz = oz + Math.sin(a) * 11.5;
       const sy = getTerrainHeight(sx, sz);
       const h = 3.2 + (i % 3) * 0.55;
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.38, h, 6), barkMat);
+      const spike = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.34, h, 7), barkMat);
       spike.position.set(sx, sy + h * 0.45, sz);
       spike.rotation.z = Math.cos(a) * 0.14;
       spike.rotation.x = Math.sin(a) * 0.14;
@@ -332,12 +445,11 @@ export function buildWorldStructures(engine) {
       if (i % 2 === 0) addCollider(sx, sz, 0.9);
     }
 
-    // Crimson Orc war-banners
-    const bannerMat = new THREE.MeshStandardMaterial({ color: 0x7d1919, roughness: 0.9, side: THREE.DoubleSide });
+    const bannerMat = new THREE.MeshStandardMaterial({ color: 0x6b1818, roughness: 0.92, side: THREE.DoubleSide });
     for (const side of [-1, 1]) {
       const bx = ox - 10.5, bz = oz + side * 4.5;
       const by = getTerrainHeight(bx, bz);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 5.2, 6), woodMat);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 5.2, 7), woodMat);
       pole.position.set(bx, by + 2.6, bz);
       scene.add(pole);
       const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.4), bannerMat);
@@ -346,7 +458,6 @@ export function buildWorldStructures(engine) {
       scene.add(cloth);
     }
 
-    // Central roaring war-pit brazier
     addBrazier(ox, oy, oz + 2.2, 0xff5a1f, false);
     addBrazier(ox + 5.5, oy, oz - 4.0, 0xff6e24, false);
   }
@@ -358,9 +469,8 @@ export function buildWorldStructures(engine) {
     const sx = -34, sz = -56;
     const sy = getTerrainHeight(sx, sz);
 
-    const ringCount = 7;
-    for (let i = 0; i < ringCount; i++) {
-      const a = (i / ringCount) * Math.PI * 2;
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
       const mx = sx + Math.cos(a) * 8.2;
       const mz = sz + Math.sin(a) * 8.2;
       const my = getTerrainHeight(mx, mz);
@@ -373,22 +483,20 @@ export function buildWorldStructures(engine) {
       scene.add(mono);
       addCollider(mx, mz, 0.95);
 
-      // Glowing inlaid Aether rune strip
-      const rune = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.6, 0.78), runeGlowCyan);
+      const rune = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.5, 0.76), runeGlowCyan);
       rune.position.copy(mono.position);
       rune.rotation.copy(mono.rotation);
       scene.add(rune);
     }
 
-    // Levitating Arcane Nexus Crystal at the heart of the circle
     const crystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(1.15, 0),
+      new THREE.OctahedronGeometry(1.1, 0),
       new THREE.MeshStandardMaterial({
-        color: 0xb784ff,
-        emissive: 0x7b33ff,
-        emissiveIntensity: 2.0,
-        roughness: 0.12,
-        metalness: 0.5,
+        color: 0xa678f5,
+        emissive: 0x6c2be8,
+        emissiveIntensity: 1.9,
+        roughness: 0.14,
+        metalness: 0.55,
       })
     );
     crystal.position.set(sx, sy + 3.4, sz);
@@ -401,31 +509,29 @@ export function buildWorldStructures(engine) {
   }
 
   // =========================================================================
-  // 6. INSTANCED ALPINE PINE & SILVER-BIRCH FOREST + BOULDERS + MUSHROOMS
+  // 6. PHOTOREALISTIC ALPHA-CUTOUT ALPINE SPRUCE FOREST & CRAGGY BOULDERS
   // =========================================================================
   {
-    const treeCount = 260;
-    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 4.4, 7);
-    trunkGeo.translate(0, 2.2, 0);
-    const foliage1Geo = new THREE.ConeGeometry(2.6, 5.0, 7);
-    foliage1Geo.translate(0, 5.2, 0);
-    const foliage2Geo = new THREE.ConeGeometry(1.95, 4.4, 7);
-    foliage2Geo.translate(0, 7.6, 0);
-    const foliage3Geo = new THREE.ConeGeometry(1.25, 3.6, 7);
-    foliage3Geo.translate(0, 9.8, 0);
+    const treeCount = 240;
+    const trunkGeo = new THREE.CylinderGeometry(0.14, 0.42, 8.8, 8);
+    trunkGeo.translate(0, 4.4, 0);
 
-    const pineLeafMat = new THREE.MeshStandardMaterial({ color: 0x1b3622, roughness: 0.88 });
-    const pineLeafMidMat = new THREE.MeshStandardMaterial({ color: 0x24472b, roughness: 0.86 });
-    const pineLeafTopMat = new THREE.MeshStandardMaterial({ color: 0x365b3d, roughness: 0.82 });
+    const canopyGeo = createRealisticPineCanopyGeometry();
+    const canopyMat = new THREE.MeshStandardMaterial({
+      map: textures.pineBranch,
+      alphaTest: 0.32,
+      side: THREE.DoubleSide,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
 
     const trunks = new THREE.InstancedMesh(trunkGeo, barkMat, treeCount);
-    const leaves1 = new THREE.InstancedMesh(foliage1Geo, pineLeafMat, treeCount);
-    const leaves2 = new THREE.InstancedMesh(foliage2Geo, pineLeafMidMat, treeCount);
-    const leaves3 = new THREE.InstancedMesh(foliage3Geo, pineLeafTopMat, treeCount);
-    trunks.castShadow = leaves1.castShadow = leaves2.castShadow = leaves3.castShadow = true;
-    leaves1.receiveShadow = leaves2.receiveShadow = leaves3.receiveShadow = true;
+    const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, treeCount);
+    trunks.castShadow = canopies.castShadow = true;
+    trunks.receiveShadow = canopies.receiveShadow = true;
 
     const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
     let placed = 0;
     let seed = 1337;
     const rand = () => {
@@ -434,12 +540,13 @@ export function buildWorldStructures(engine) {
     };
 
     const avoidZones = [
-      { x: 0, z: 48, r: 15 },    // Camp
-      { x: 0, z: 12, r: 28 },    // Lake
-      { x: -52, z: -8, r: 19 },  // Ruins
-      { x: 56, z: 8, r: 18 },    // Outpost
-      { x: -34, z: -56, r: 15 }, // Waystones
-      { x: 0, z: -72, r: 20 },   // Watchtower
+      { x: 0, z: 48, r: 15 },
+      { x: 0, z: 12, r: 28 },
+      { x: -52, z: -8, r: 19 },
+      { x: 56, z: 8, r: 18 },
+      { x: -34, z: -56, r: 15 },
+      { x: 0, z: -72, r: 20 },
+      { x: 14, z: 34, r: 9 }, // Bridge
     ];
 
     for (let attempt = 0; attempt < 950 && placed < treeCount; attempt++) {
@@ -451,29 +558,40 @@ export function buildWorldStructures(engine) {
       if (y < WATER_LEVEL + 0.9 || y > 21) continue;
       if (avoidZones.some(z0 => Math.hypot(x - z0.x, z - z0.z) < z0.r)) continue;
 
-      const scale = 0.78 + rand() * 0.92;
-      dummy.position.set(x, y - 0.25, z);
-      dummy.rotation.set((rand() - 0.5) * 0.08, rand() * Math.PI * 2, (rand() - 0.5) * 0.08);
-      dummy.scale.set(scale, scale * (0.9 + rand() * 0.35), scale);
+      const scale = 0.82 + rand() * 0.95;
+      dummy.position.set(x, y - 0.3, z);
+      dummy.rotation.set((rand() - 0.5) * 0.06, rand() * Math.PI * 2, (rand() - 0.5) * 0.06);
+      dummy.scale.set(scale, scale * (0.9 + rand() * 0.36), scale);
       dummy.updateMatrix();
 
       trunks.setMatrixAt(placed, dummy.matrix);
-      leaves1.setMatrixAt(placed, dummy.matrix);
-      leaves2.setMatrixAt(placed, dummy.matrix);
-      leaves3.setMatrixAt(placed, dummy.matrix);
-      if (placed % 2 === 0) addCollider(x, z, 0.55 * scale);
+      canopies.setMatrixAt(placed, dummy.matrix);
+      tint.setHSL(0.28 + (rand() - 0.5) * 0.05, 0.25, 0.72 + rand() * 0.28);
+      canopies.setColorAt(placed, tint);
+
+      if (placed % 2 === 0) addCollider(x, z, 0.52 * scale);
       placed++;
     }
-    trunks.count = leaves1.count = leaves2.count = leaves3.count = placed;
-    scene.add(trunks, leaves1, leaves2, leaves3);
+    trunks.count = canopies.count = placed;
+    if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
+    scene.add(trunks, canopies);
 
-    // Craggy Granite Boulders scattered across hills and shoreline
-    const rockCount = 95;
-    const boulderGeo = new THREE.DodecahedronGeometry(1.5, 1);
+    // Craggy Granite Boulders
+    const rockCount = 110;
+    const boulderGeo = new THREE.DodecahedronGeometry(1.45, 2);
+    // Slightly roughen boulder vertices organically
+    const bp = boulderGeo.attributes.position;
+    for (let i = 0; i < bp.count; i++) {
+      const vx = bp.getX(i), vy = bp.getY(i), vz = bp.getZ(i);
+      const jitter = 0.84 + Math.abs(Math.sin(vx * 3.1 + vy * 2.7 + vz * 4.3)) * 0.32;
+      bp.setXYZ(i, vx * jitter, vy * jitter, vz * jitter);
+    }
+    boulderGeo.computeVertexNormals();
+
     const boulders = new THREE.InstancedMesh(boulderGeo, darkStoneMat, rockCount);
     boulders.castShadow = boulders.receiveShadow = true;
     let rPlaced = 0;
-    for (let attempt = 0; attempt < 300 && rPlaced < rockCount; attempt++) {
+    for (let attempt = 0; attempt < 340 && rPlaced < rockCount; attempt++) {
       const a = rand() * Math.PI * 2;
       const rad = 14 + rand() * 94;
       const x = Math.cos(a) * rad;
@@ -482,83 +600,34 @@ export function buildWorldStructures(engine) {
       if (y < WATER_LEVEL - 0.2) continue;
       if (Math.hypot(x, z - 48) < 11) continue;
 
-      const sx = 0.7 + rand() * 2.0;
-      const sy = 0.55 + rand() * 1.4;
-      const sz = 0.7 + rand() * 2.0;
-      dummy.position.set(x, y + sy * 0.35, z);
+      const sx = 0.75 + rand() * 2.1;
+      const sy = 0.50 + rand() * 1.3;
+      const sz = 0.75 + rand() * 2.1;
+      dummy.position.set(x, y + sy * 0.3, z);
       dummy.rotation.set(rand() * 3, rand() * 3, rand() * 3);
       dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       boulders.setMatrixAt(rPlaced, dummy.matrix);
-      if (sx > 1.3) addCollider(x, z, sx * 1.05);
+      if (sx > 1.35) addCollider(x, z, sx * 1.0);
       rPlaced++;
     }
     boulders.count = rPlaced;
     scene.add(boulders);
-
-    // Bioluminescent Glowing Mushrooms near Ruins & Waystones
-    const mushGeo = new THREE.ConeGeometry(0.28, 0.22, 7);
-    const mushMat = new THREE.MeshStandardMaterial({
-      color: 0x62f5d8,
-      emissive: 0x22d6c4,
-      emissiveIntensity: 1.9,
-    });
-    const mushClusters = [
-      [-46, -16], [-58, -4], [-40, -48], [-28, -62], [-18, 22], [22, -24]
-    ];
-    for (const [mx, mz] of mushClusters) {
-      for (let j = 0; j < 5; j++) {
-        const px = mx + (rand() - 0.5) * 4;
-        const pz = mz + (rand() - 0.5) * 4;
-        const py = getTerrainHeight(px, pz);
-        const cap = new THREE.Mesh(mushGeo, mushMat);
-        cap.position.set(px, py + 0.25, pz);
-        cap.scale.setScalar(0.6 + rand() * 0.9);
-        scene.add(cap);
-      }
-    }
   }
 
   // =========================================================================
-  // 7. FLOATING GOLDEN FIREFLIES / MITHRIL DUST MOTES
-  // =========================================================================
-  const moteCount = 320;
-  const motePositions = new Float32Array(moteCount * 3);
-  for (let i = 0; i < moteCount; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const r = Math.random() * 98;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    motePositions[i * 3] = x;
-    motePositions[i * 3 + 1] = getTerrainHeight(x, z) + 0.8 + Math.random() * 8.5;
-    motePositions[i * 3 + 2] = z;
-  }
-  const moteGeo = new THREE.BufferGeometry();
-  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
-  const moteMat = new THREE.PointsMaterial({
-    color: 0xffe49e,
-    size: 0.22,
-    transparent: true,
-    opacity: 0.72,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const motes = new THREE.Points(moteGeo, moteMat);
-  scene.add(motes);
-
-  // =========================================================================
-  // 8. WIND-SWAYING ALPINE GRASS & HEATHER MEADOW (2,200 Instanced Blades)
+  // 7. REALISTIC ALPHA-CUTOUT WIND-SWAYING WILD GRASS & FERN MEADOW (3,000 Tufts)
   // =========================================================================
   const grassUniforms = { uTime: { value: 0 } };
   {
-    const grassCount = 2200;
-    const bladeGeo = new THREE.ConeGeometry(0.14, 0.85, 3);
-    bladeGeo.translate(0, 0.42, 0);
+    const grassCount = 3000;
+    const tuftGeo = createCrossedGrassGeometry();
     const grassMat = new THREE.MeshStandardMaterial({
-      color: 0x4f753d,
-      roughness: 0.88,
-      metalness: 0.02,
+      map: textures.grassClump,
+      alphaTest: 0.34,
       side: THREE.DoubleSide,
+      roughness: 0.9,
+      metalness: 0.02,
     });
     grassMat.onBeforeCompile = shader => {
       shader.uniforms.uTime = grassUniforms.uTime;
@@ -568,14 +637,14 @@ export function buildWorldStructures(engine) {
         `
         #include <begin_vertex>
         vec4 wInst = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-        float sway = sin(uTime * 2.2 + wInst.x * 0.25 + wInst.z * 0.21) * 0.16 * clamp(position.y, 0.0, 1.0);
+        float sway = sin(uTime * 2.1 + wInst.x * 0.22 + wInst.z * 0.19) * 0.15 * smoothstep(0.05, 0.85, position.y);
         transformed.x += sway;
         transformed.z += sway * 0.55;
         `
       );
     };
 
-    const grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, grassCount);
+    const grassMesh = new THREE.InstancedMesh(tuftGeo, grassMat, grassCount);
     grassMesh.receiveShadow = true;
     const dummy = new THREE.Object3D();
     const gCol = new THREE.Color();
@@ -586,23 +655,24 @@ export function buildWorldStructures(engine) {
       return (gSeed - 1) / 2147483646;
     };
 
-    for (let i = 0; i < 4200 && gPlaced < grassCount; i++) {
+    for (let i = 0; i < 5500 && gPlaced < grassCount; i++) {
       const a = grand() * Math.PI * 2;
-      const r = 4 + grand() * 82;
+      const r = 3 + grand() * 82;
       const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r + 10;
+      const z = Math.sin(a) * r + 14;
       const y = getTerrainHeight(x, z);
       if (y < WATER_LEVEL + 0.55 || y > 13.5) continue;
       if (Math.hypot(x + 52, z + 8) < 12) continue;
+      if (Math.hypot(x - 3.2, z - 44.5) < 2.2) continue; // Keep clear around campfire stones
 
-      dummy.position.set(x, y - 0.04, z);
-      dummy.rotation.set((grand() - 0.5) * 0.25, grand() * Math.PI * 2, (grand() - 0.5) * 0.25);
-      dummy.scale.set(0.8 + grand() * 1.1, 0.65 + grand() * 1.15, 0.8 + grand() * 1.1);
+      dummy.position.set(x, y - 0.05, z);
+      dummy.rotation.set(0, grand() * Math.PI * 2, 0);
+      const sc = 0.65 + grand() * 0.85;
+      dummy.scale.set(sc, sc * (0.7 + grand() * 0.65), sc);
       dummy.updateMatrix();
       grassMesh.setMatrixAt(gPlaced, dummy.matrix);
 
-      // Golden-green alpine heather tint variation
-      gCol.setHSL(0.24 + (grand() - 0.5) * 0.09, 0.36 + grand() * 0.18, 0.24 + grand() * 0.14);
+      gCol.setHSL(0.24 + (grand() - 0.5) * 0.08, 0.24, 0.72 + grand() * 0.32);
       grassMesh.setColorAt(gPlaced, gCol);
       gPlaced++;
     }
@@ -612,7 +682,7 @@ export function buildWorldStructures(engine) {
   }
 
   // =========================================================================
-  // 9. CARVED ELVEN ARCHED STONE BRIDGE (Crossing South-East River Outlet)
+  // 8. CARVED ELVEN ARCHED STONE BRIDGE (Crossing South-East River Outlet)
   // =========================================================================
   {
     const bx = 14, bz = 34;
@@ -633,13 +703,13 @@ export function buildWorldStructures(engine) {
       parapet.castShadow = true;
       bridge.add(parapet);
 
-      // Carved Mithril Bridge Lantern Posts
       for (const endX of [-5.2, 5.2]) {
         const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 2.2, 0.55), elvenStoneMat);
         pillar.position.set(endX, 2.35, side * 1.75);
+        pillar.castShadow = true;
         bridge.add(pillar);
         if (side === -1) {
-          const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), runeGlowGold);
+          const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), runeGlowGold);
           lantern.position.set(endX, 3.65, side * 1.75);
           bridge.add(lantern);
         }
@@ -649,24 +719,24 @@ export function buildWorldStructures(engine) {
   }
 
   // =========================================================================
-  // 10. WHEELING HIGHLAND EAGLES / RAVENS OVER CARAS-VAEL
+  // 9. WHEELING HIGHLAND EAGLES & SUBTLE DUST MOTES
   // =========================================================================
   const birds = [];
   {
-    const birdMat = new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.85, side: THREE.DoubleSide });
-    const wingGeo = new THREE.PlaneGeometry(1.1, 0.42);
+    const birdMat = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.85, side: THREE.DoubleSide });
+    const wingGeo = new THREE.PlaneGeometry(1.15, 0.38);
     wingGeo.rotateX(-Math.PI / 2);
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 8; i++) {
       const b = new THREE.Group();
       const lw = new THREE.Mesh(wingGeo, birdMat);
-      lw.position.x = -0.55;
+      lw.position.x = -0.58;
       const rw = new THREE.Mesh(wingGeo, birdMat);
-      rw.position.x = 0.55;
+      rw.position.x = 0.58;
       b.add(lw, rw);
       scene.add(b);
       birds.push({
         grp: b, lw, rw,
-        angle: (i / 9) * Math.PI * 2,
+        angle: (i / 8) * Math.PI * 2,
         radius: 18 + (i % 4) * 11,
         height: 24 + (i % 3) * 8,
         speed: 0.28 + (i % 3) * 0.08,
@@ -676,29 +746,29 @@ export function buildWorldStructures(engine) {
     }
   }
 
-  // =========================================================================
-  // 11. DRIFTING LAKE MIST WISPS OVER MIRROR-MERE LAKE
-  // =========================================================================
-  const mistWisps = [];
-  {
-    const mistMat = new THREE.MeshBasicMaterial({
-      color: 0xdcebf7,
-      transparent: true,
-      opacity: 0.14,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const mistGeo = new THREE.CircleGeometry(7.5, 16);
-    mistGeo.rotateX(-Math.PI / 2);
-    for (let i = 0; i < 8; i++) {
-      const m = new THREE.Mesh(mistGeo, mistMat);
-      const a = (i / 8) * Math.PI * 2;
-      m.position.set(Math.cos(a) * 14, WATER_LEVEL + 0.55 + (i % 2) * 0.35, 12 + Math.sin(a) * 14);
-      m.scale.set(1.2 + (i % 3) * 0.4, 1, 0.8 + (i % 2) * 0.5);
-      scene.add(m);
-      mistWisps.push({ mesh: m, angle: a, rad: 10 + (i % 3) * 5 });
-    }
+  const moteCount = 240;
+  const motePositions = new Float32Array(moteCount * 3);
+  for (let i = 0; i < moteCount; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.random() * 92;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    motePositions[i * 3] = x;
+    motePositions[i * 3 + 1] = getTerrainHeight(x, z) + 0.6 + Math.random() * 7.0;
+    motePositions[i * 3 + 2] = z;
   }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+  const moteMat = new THREE.PointsMaterial({
+    color: 0xffe4a6,
+    size: 0.14,
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const motes = new THREE.Points(moteGeo, moteMat);
+  scene.add(motes);
 
   return {
     colliders,
@@ -708,34 +778,22 @@ export function buildWorldStructures(engine) {
       beaconState.lit = true;
       beaconState.flame.visible = true;
       beaconState.beam.visible = true;
-      beaconState.light.intensity = 28;
-      animatedLights.push({
-        light: beaconState.light,
-        baseIntensity: 28,
-        mesh: beaconState.flame,
-        phase: 0.4,
-      });
+      beaconState.light.intensity = 32;
+      animatedLights.push({ light: beaconState.light, baseIntensity: 32, phase: 0.4 });
     },
     update(dt, elapsed) {
+      for (const fm of fireMaterials) fm.uniforms.uTime.value = elapsed;
       for (const item of animatedLights) {
         const flicker = Math.sin(elapsed * 9.5 + item.phase) * 0.14 + Math.sin(elapsed * 17.3 + item.phase * 2) * 0.08;
         item.light.intensity = item.baseIntensity * (1 + flicker);
-        if (item.mesh) {
-          item.mesh.scale.y = 1 + flicker * 0.9;
-          item.mesh.scale.x = 1 - flicker * 0.35;
-          item.mesh.scale.z = 1 - flicker * 0.35;
-        }
       }
       for (const obj of animatedObjects) {
         obj.mesh.position.y = obj.baseY + Math.sin(elapsed * obj.speed) * 0.42;
         obj.mesh.rotation.y += dt * obj.rotSpeed;
       }
-      // Gently drift motes upward & sway
-      motes.rotation.y += dt * 0.012;
-      moteMat.opacity = 0.45 + 0.35 * Math.sin(elapsed * 1.4);
+      motes.rotation.y += dt * 0.01;
       grassUniforms.uTime.value = elapsed;
 
-      // Animate wheeling eagles & lake mist
       for (const b of birds) {
         b.angle += dt * b.speed;
         const nx = b.cx + Math.cos(b.angle) * b.radius;
@@ -746,11 +804,6 @@ export function buildWorldStructures(engine) {
         const flap = Math.sin(elapsed * 6.5 + b.angle * 3) * 0.45;
         b.lw.rotation.z = flap;
         b.rw.rotation.z = -flap;
-      }
-      for (const w of mistWisps) {
-        w.angle += dt * 0.05;
-        w.mesh.position.x = Math.cos(w.angle) * w.rad;
-        w.mesh.position.z = 12 + Math.sin(w.angle) * w.rad;
       }
     },
   };
