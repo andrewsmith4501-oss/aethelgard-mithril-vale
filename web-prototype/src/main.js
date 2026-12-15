@@ -1275,7 +1275,7 @@ document.getElementById('vol-master').addEventListener('input', e => audio.setMa
 document.getElementById('vol-music').addEventListener('input', e => audio.setMusicVolume(parseFloat(e.target.value)));
 document.getElementById('mouse-sens').addEventListener('input', e => { mouseSens = parseFloat(e.target.value); });
 
-window.addEventListener('keydown', e => {
+document.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (!gameStarted || player.dead) return;
 
@@ -1319,17 +1319,17 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyE' && currentNearestInteractable) {
     interactWith(currentNearestInteractable);
   }
-});
+}, true);
 
-window.addEventListener('keyup', e => {
+document.addEventListener('keyup', e => {
   keys[e.code] = false;
   if (e.code === 'KeyF') viewmodel.isBlocking = false;
-});
+}, true);
 
 let lmbDownTime = 0;
 let lmbHeld = false;
 
-window.addEventListener('mousedown', e => {
+document.addEventListener('mousedown', e => {
   if (!gameStarted || activeModal) return;
   // Request pointer lock on first click, but keep the click's game action.
   if (document.pointerLockElement !== canvas) safeLockPointer();
@@ -1340,9 +1340,9 @@ window.addEventListener('mousedown', e => {
   } else if (e.button === 2) {
     performSpellCast();
   }
-});
+}, true);
 
-window.addEventListener('mouseup', e => {
+document.addEventListener('mouseup', e => {
   if (!gameStarted || activeModal) return;
   if (e.button === 0 && lmbHeld) {
     lmbHeld = false;
@@ -1350,7 +1350,7 @@ window.addEventListener('mouseup', e => {
     const heldMs = performance.now() - lmbDownTime;
     performMeleeStrike(heldMs > 260);
   }
-});
+}, true);
 
 window.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -1360,7 +1360,7 @@ window.addEventListener('pointerlockchange', () => {
   lastFreeMouseX = null;
   lastFreeMouseY = null;
 });
-window.addEventListener('mousemove', e => {
+document.addEventListener('mousemove', e => {
   if (!gameStarted || activeModal) return;
   const locked = document.pointerLockElement === canvas;
   let dx = 0, dy = 0;
@@ -1385,7 +1385,7 @@ window.addEventListener('mousemove', e => {
   player.yaw -= dx * sens;
   player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens, -1.38, 1.38);
   viewmodel.addLookSway(dx, dy);
-});
+}, true);
 
 // =========================================================================
 // MAIN ANIMATION & SIMULATION LOOP
