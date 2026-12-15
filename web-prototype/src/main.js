@@ -1076,6 +1076,7 @@ document.getElementById('btn-enter-world').addEventListener('click', () => {
   audio.init();
   audio.playFanfare(false);
   gameStarted = true;
+  canvas.focus({ preventScroll: true });
   titleScreen.classList.remove('active');
   titleScreen.classList.add('hidden');
   hud.classList.remove('hidden');
