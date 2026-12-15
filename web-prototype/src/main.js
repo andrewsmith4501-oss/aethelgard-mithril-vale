@@ -184,6 +184,8 @@ function saveProgress() {
       activeWeapon: player.activeWeapon,
       beaconLit: player.beaconLit,
       drakeSlain: player.drakeSlain,
+      balrogSlain: player.balrogSlain,
+      mithrilHeartClaimed: player.mithrilHeartClaimed,
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
   } catch (_) {}
@@ -214,6 +216,8 @@ function loadSavedProgress() {
       shoutMaxCd: d.shoutMaxCd || player.shoutMaxCd,
       beaconLit: !!d.beaconLit,
       drakeSlain: !!d.drakeSlain,
+      balrogSlain: !!d.balrogSlain,
+      mithrilHeartClaimed: !!d.mithrilHeartClaimed,
     });
     player.hp = player.maxHp;
     player.mp = player.maxMp;
@@ -223,7 +227,15 @@ function loadSavedProgress() {
       viewmodel.setWeapon(player.activeWeapon);
       if (hudWeapon) hudWeapon.textContent = `[R] ${WEAPONS[player.activeWeapon].name}`;
     }
-    // Sync collected relics & beacon in world
+    // Sync collected relics, defeated bosses, and beacon in world
+    enemies.forEach(enemy => {
+      const defeated = (enemy.type === 'drake' && player.drakeSlain)
+        || (enemy.type === 'balrog' && player.balrogSlain);
+      if (defeated) {
+        enemy.dead = true;
+        enemy.mesh.visible = false;
+      }
+    });
     interactables.items.forEach(it => {
       if (it.kind === 'relic' && player.relics[it.relicIndex]) {
         it.done = true;
