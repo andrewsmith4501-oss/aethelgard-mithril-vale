@@ -1,3 +1,11 @@
 {
-  "models": {}
+  "models": {
+    "orc_warrior.glb": { "source": "Vinish.Dev · Orc Warrior", "license": "CC BY 4.0" },
+    "orc_chieftain.glb": { "source": "Vinish.Dev · Orc Chieftain", "license": "CC BY 4.0" },
+    "alden_ranger.glb": { "source": "Vinish.Dev · Ranger", "license": "CC BY 4.0" },
+    "elder_dragon.glb": { "source": "Vinish.Dev · Ice Dragon", "license": "CC BY 4.0" },
+    "antler_wraith.glb": { "source": "Vinish.Dev · Antler Wraith", "license": "CC BY 4.0" },
+    "stone_golem.glb": { "source": "Vinish.Dev · Stone Golem", "license": "CC BY 4.0" },
+    "lava_brute.glb": { "source": "Vinish.Dev · Lava Brute", "license": "CC BY 4.0" }
+  }
 }

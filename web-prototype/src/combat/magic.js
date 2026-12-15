@@ -394,4 +394,3 @@ export class MagicAndVFXSystem {
     }
   }
 }
-

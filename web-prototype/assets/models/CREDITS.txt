@@ -1,0 +1,14 @@
+Aethelgard: Chronicles of the Mithril Vale — third-party model credits
+
+The following rigged fantasy models are by Vinish.Dev and are used under Creative Commons Attribution 4.0 (CC BY 4.0):
+
+"Orc Warrior" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+"Orc Chieftain" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+"Ranger" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+"Ice Dragon" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+"Antler Wraith" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+"Stone Golem" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+"Lava Brute" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+
+Models are included in the game and may be recolored or modified under the license. Their original files and embedded materials are otherwise unchanged.
+License text: https://creativecommons.org/licenses/by/4.0/

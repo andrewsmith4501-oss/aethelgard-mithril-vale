@@ -1691,4 +1691,3 @@ function animate(now) {
 }
 
 requestAnimationFrame(animate);
-
