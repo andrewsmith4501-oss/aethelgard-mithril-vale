@@ -263,6 +263,15 @@ html, body {
   color: var(--muted-text);
 }
 
+.asset-credits {
+  margin: 10px 0 0;
+  color: rgba(218, 210, 185, 0.62);
+  font: 10px/1.5 Inter, sans-serif;
+  text-align: center;
+}
+
+.asset-credits a { color: #d4b978; }
+
 .controls-strip b {
   color: var(--gold-bright);
   font-weight: 600;

@@ -47,6 +47,7 @@ const gltfManager = new GLTFModelManager();
 const terrain = buildTerrain(engine);
 const structures = buildWorldStructures(engine);
 const dungeon = buildKhazadVaelDungeon(engine);
+structures.colliders.push(...dungeon.surfaceColliders);
 const viewmodel = new FirstPersonViewmodel(engine);
 const magic = new MagicAndVFXSystem(engine.scene);
 const enemies = spawnValeEnemies(engine, gltfManager, DUNGEON_Y);
@@ -184,6 +185,8 @@ function saveProgress() {
       activeWeapon: player.activeWeapon,
       beaconLit: player.beaconLit,
       drakeSlain: player.drakeSlain,
+      balrogSlain: player.balrogSlain,
+      mithrilHeartClaimed: player.mithrilHeartClaimed,
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
   } catch (_) {}
@@ -214,6 +217,8 @@ function loadSavedProgress() {
       shoutMaxCd: d.shoutMaxCd || player.shoutMaxCd,
       beaconLit: !!d.beaconLit,
       drakeSlain: !!d.drakeSlain,
+      balrogSlain: !!d.balrogSlain,
+      mithrilHeartClaimed: !!d.mithrilHeartClaimed,
     });
     player.hp = player.maxHp;
     player.mp = player.maxMp;
@@ -223,7 +228,15 @@ function loadSavedProgress() {
       viewmodel.setWeapon(player.activeWeapon);
       if (hudWeapon) hudWeapon.textContent = `[R] ${WEAPONS[player.activeWeapon].name}`;
     }
-    // Sync collected relics & beacon in world
+    // Sync collected relics, defeated bosses, and beacon in world
+    enemies.forEach(enemy => {
+      const defeated = (enemy.type === 'drake' && player.drakeSlain)
+        || (enemy.type === 'balrog' && player.balrogSlain);
+      if (defeated) {
+        enemy.dead = true;
+        enemy.mesh.visible = false;
+      }
+    });
     interactables.items.forEach(it => {
       if (it.kind === 'relic' && player.relics[it.relicIndex]) {
         it.done = true;
@@ -1064,6 +1077,7 @@ document.getElementById('btn-enter-world').addEventListener('click', () => {
   audio.init();
   audio.playFanfare(false);
   gameStarted = true;
+  canvas.focus({ preventScroll: true });
   titleScreen.classList.remove('active');
   titleScreen.classList.add('hidden');
   hud.classList.remove('hidden');
@@ -1262,7 +1276,7 @@ document.getElementById('vol-master').addEventListener('input', e => audio.setMa
 document.getElementById('vol-music').addEventListener('input', e => audio.setMusicVolume(parseFloat(e.target.value)));
 document.getElementById('mouse-sens').addEventListener('input', e => { mouseSens = parseFloat(e.target.value); });
 
-window.addEventListener('keydown', e => {
+document.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (!gameStarted || player.dead) return;
 
@@ -1306,22 +1320,20 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyE' && currentNearestInteractable) {
     interactWith(currentNearestInteractable);
   }
-});
+}, true);
 
-window.addEventListener('keyup', e => {
+document.addEventListener('keyup', e => {
   keys[e.code] = false;
   if (e.code === 'KeyF') viewmodel.isBlocking = false;
-});
+}, true);
 
 let lmbDownTime = 0;
 let lmbHeld = false;
 
-window.addEventListener('mousedown', e => {
+document.addEventListener('mousedown', e => {
   if (!gameStarted || activeModal) return;
-  if (document.pointerLockElement !== canvas) {
-    safeLockPointer();
-    return;
-  }
+  // Request pointer lock on first click, but keep the click's game action.
+  if (document.pointerLockElement !== canvas) safeLockPointer();
   if (e.button === 0) {
     lmbHeld = true;
     lmbDownTime = performance.now();
@@ -1329,9 +1341,9 @@ window.addEventListener('mousedown', e => {
   } else if (e.button === 2) {
     performSpellCast();
   }
-});
+}, true);
 
-window.addEventListener('mouseup', e => {
+document.addEventListener('mouseup', e => {
   if (!gameStarted || activeModal) return;
   if (e.button === 0 && lmbHeld) {
     lmbHeld = false;
@@ -1339,17 +1351,42 @@ window.addEventListener('mouseup', e => {
     const heldMs = performance.now() - lmbDownTime;
     performMeleeStrike(heldMs > 260);
   }
-});
+}, true);
 
 window.addEventListener('contextmenu', e => e.preventDefault());
 
-window.addEventListener('mousemove', e => {
-  if (document.pointerLockElement !== canvas || activeModal) return;
-  const sens = 0.0021 * mouseSens;
-  player.yaw -= e.movementX * sens;
-  player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sens, -1.38, 1.38);
-  viewmodel.addLookSway(e.movementX, e.movementY);
+let lastFreeMouseX = null;
+let lastFreeMouseY = null;
+window.addEventListener('pointerlockchange', () => {
+  lastFreeMouseX = null;
+  lastFreeMouseY = null;
 });
+document.addEventListener('mousemove', e => {
+  if (!gameStarted || activeModal) return;
+  const locked = document.pointerLockElement === canvas;
+  let dx = 0, dy = 0;
+  if (locked) {
+    dx = e.movementX || 0;
+    dy = e.movementY || 0;
+  } else {
+    // The WebGL canvas has pointer-events:none so the browser reports the
+    // underlying page element as the target. Track viewport-relative movement
+    // across the game view instead of requiring the canvas to be the event target.
+    if (lastFreeMouseX === null || lastFreeMouseY === null) {
+      lastFreeMouseX = e.clientX;
+      lastFreeMouseY = e.clientY;
+      return;
+    }
+    dx = THREE.MathUtils.clamp(e.clientX - lastFreeMouseX, -120, 120);
+    dy = THREE.MathUtils.clamp(e.clientY - lastFreeMouseY, -120, 120);
+    lastFreeMouseX = e.clientX;
+    lastFreeMouseY = e.clientY;
+  }
+  const sens = 0.0021 * mouseSens;
+  player.yaw -= dx * sens;
+  player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens, -1.38, 1.38);
+  viewmodel.addLookSway(dx, dy);
+}, true);
 
 // =========================================================================
 // MAIN ANIMATION & SIMULATION LOOP
@@ -1585,7 +1622,7 @@ function animate(now) {
     const fireProx = THREE.MathUtils.clamp(1 - campFireDist / 16, 0, 1);
     const lakeEdgeDist = Math.abs(Math.hypot(player.pos.x, player.pos.z - 12) - 24);
     const lakeProx = THREE.MathUtils.clamp(1 - lakeEdgeDist / 18, 0, 1);
-    audio.update(dt, inCombat, fireProx, lakeProx);
+    audio.update(dt, inCombat, fireProx, lakeProx, engine.weather, player.zone === 'dungeon');
     engine.setChromaticPunch(player.camShake);
     renderMinimap();
 

@@ -528,10 +528,10 @@ export class GameEngine {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -629,7 +629,7 @@ export class GameEngine {
     // High-resolution crisp Sun/Moon Shadow Light
     this.sunLight = new THREE.DirectionalLight(0xfff1d6, 2.8);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 230;
     const d = 66;
@@ -649,7 +649,7 @@ export class GameEngine {
     // PMREM Sky Reflection Environment Map for realistic steel, armor, wet stone & water
     this._setupEnvironmentMap();
 
-    const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.textures = {
       elven_stone: createPBRTextureSet('elven_stone', 2, maxAniso),
       rock: createPBRTextureSet('rock', 3, maxAniso),
@@ -739,7 +739,7 @@ export class GameEngine {
     this.scene.add(this.godRayGroup);
 
     // Rain / High-altitude Alpine Snow Particles
-    const count = 950;
+    const count = 420;
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       positions[i * 3] = (Math.random() - 0.5) * 76;
@@ -847,6 +847,8 @@ export class GameEngine {
 
     this.godRayMat.opacity = Math.max(0, (1 - nightFactor) * (1 - this.stormFactor * 0.92) * (0.022 + duskFactor * 0.028));
     this.godRayMat.color.copy(sunCol);
+    this.godRayGroup.position.copy(playerPos);
+    this.godRayGroup.rotation.y = Math.atan2(sunDir.x, -sunDir.z) * 0.55;
 
     const posAttr = this.weatherParticles.geometry.attributes.position;
     const fallSpd = this.stormFactor > 0.4 ? 28.0 : 1.6;
@@ -860,7 +862,8 @@ export class GameEngine {
       posAttr.setXYZ(i, x, y, posAttr.getZ(i));
     }
     posAttr.needsUpdate = true;
-    this.weatherParticleMat.opacity = 0.08 + this.mistFactor * 0.22 + this.stormFactor * 0.46;
+    this.weatherParticleMat.opacity = 0.025 + this.mistFactor * 0.12 + this.stormFactor * 0.24;
+    this.weatherParticleMat.color.setHex(this.weather === 'storm' ? 0x9bb8ce : this.weather === 'mist' ? 0xc7d3d6 : 0xe1e8d7);
 
     const weatherDim = 1 - this.stormFactor * 0.5 - this.mistFactor * 0.16;
     if (isNight) {

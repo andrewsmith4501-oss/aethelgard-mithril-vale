@@ -20,6 +20,8 @@ export class FantasyAudioEngine {
     this.beatIndex = 0;
     this.musicAcc = 0;
     this.windGain = null;
+    this.windFilter = null;
+    this.dungeonDroneGain = null;
   }
 
   init() {
@@ -62,6 +64,7 @@ export class FantasyAudioEngine {
     // Start ambient mountain wind + lake wave bed
     this._startAlpineWind();
     this._startLakeAmbience();
+    this._startDungeonAmbience();
 
     // Start deep warm Dorian string pad drone
     this._startOrchestralPad();
@@ -154,6 +157,7 @@ export class FantasyAudioEngine {
     filter.type = 'bandpass';
     filter.frequency.value = 340;
     filter.Q.value = 2.8;
+    this.windFilter = filter;
 
     const lfo = this.ctx.createOscillator();
     lfo.frequency.value = 0.12;
@@ -171,6 +175,23 @@ export class FantasyAudioEngine {
     this.windGain.connect(this.sfxGain);
     this.windGain.connect(this.reverbNode);
     src.start();
+  }
+
+  _startDungeonAmbience() {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = 48;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 118;
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    gain.connect(this.reverbNode);
+    osc.start();
+    this.dungeonDroneGain = gain;
   }
 
   _startOrchestralPad() {
@@ -200,13 +221,21 @@ export class FantasyAudioEngine {
   }
 
   // Called every frame to drive adaptive Elven Harp, War Drums & Spatial Campfire/Lake Ambience
-  update(dt, inCombat, fireProx = 0, lakeProx = 0) {
+  update(dt, inCombat, fireProx = 0, lakeProx = 0, weather = 'clear', inDungeon = false) {
     if (!this.initialized) return;
     const target = inCombat ? 1 : 0;
     this.combatIntensity += (target - this.combatIntensity) * Math.min(1, dt * 1.4);
 
     if (this.lakeGain) {
-      this.lakeGain.gain.setTargetAtTime(lakeProx * 0.12, this.ctx.currentTime, 0.15);
+      this.lakeGain.gain.setTargetAtTime(lakeProx * (weather === 'storm' ? 0.16 : 0.12), this.ctx.currentTime, 0.45);
+    }
+    if (this.windGain) {
+      const windLevel = weather === 'storm' ? 0.15 : weather === 'mist' ? 0.095 : 0.055;
+      this.windGain.gain.setTargetAtTime(windLevel, this.ctx.currentTime, 0.8);
+      this.windFilter.frequency.setTargetAtTime(weather === 'storm' ? 230 : weather === 'mist' ? 300 : 360, this.ctx.currentTime, 0.9);
+    }
+    if (this.dungeonDroneGain) {
+      this.dungeonDroneGain.gain.setTargetAtTime(inDungeon ? 0.12 : 0, this.ctx.currentTime, inDungeon ? 1.6 : 0.7);
     }
     if (fireProx > 0.05) {
       this.fireCrackleAcc += dt;

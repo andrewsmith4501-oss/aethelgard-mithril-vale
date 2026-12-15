@@ -551,18 +551,24 @@ export class EnemyEntity {
       this.rightLeg = parts.rightLeg;
     }
 
-    if (gltfManager) {
-      const mapFile = {
+    this.gltfManager = gltfManager;
+    this.riggedModel = {
+      file: {
         orc: 'orc_warrior.glb',
-        warlord: 'orc_warrior.glb',
+        warlord: 'orc_chieftain.glb',
+        wight: 'antler_wraith.glb',
+        golem: 'stone_golem.glb',
         drake: 'elder_dragon.glb',
-        balrog: 'balrog_boss.glb',
-      }[type];
-      if (mapFile) {
-        gltfManager.attachOptionalGLTF(this.mesh, type, mapFile, type === 'warlord' ? 1.35 : 1.0);
-      }
-    }
+        balrog: 'lava_brute.glb',
+      }[type],
+      scale: type === 'drake' ? 1.55
+        : type === 'warlord' ? 1.1
+          : type === 'golem' ? 1.35
+            : type === 'balrog' ? 1.4 : 1.0,
+    };
+    this.riggedModelLoaded = false;
 
+    this.baseMeshScale = this.mesh.scale.x;
     this.mesh.position.copy(this.pos);
     this.mesh.visible = (this.zone === 'surface');
     engine.scene.add(this.mesh);
@@ -570,6 +576,23 @@ export class EnemyEntity {
 
   getHitCenter() {
     return new THREE.Vector3(this.pos.x, this.pos.y + this.hitHeight, this.pos.z);
+  }
+
+  syncRiggedAnimation(hints, once = false) {
+    this.mesh.userData.gltfInstance?.play(hints, once);
+  }
+
+  maybeLoadRiggedModel(playerPos) {
+    if (this.riggedModelLoaded || !this.gltfManager || !this.riggedModel.file || !this.mesh.visible) return;
+    const threshold = this.type === 'drake' ? 120 : this.type === 'balrog' ? 42 : 58;
+    if (this.pos.distanceToSquared(playerPos) > threshold * threshold) return;
+    this.riggedModelLoaded = true;
+    this.gltfManager.attachOptionalGLTF(this.mesh, this.type, this.riggedModel.file, this.riggedModel.scale)
+      .then(inst => {
+        if (!inst) return;
+        if (this.type === 'drake') inst.play(['idle']);
+        if (this.dead) inst.play(['die', 'death'], true);
+      });
   }
 
   takeDamage(amount, element, knockDir, knockStrength = 5) {
@@ -596,6 +619,7 @@ export class EnemyEntity {
     if (this.hp <= 0) {
       this.dead = true;
       this.deathTimer = 2.0;
+      this.syncRiggedAnimation(['die', 'death'], true);
       return true; // killed
     }
     return false;
@@ -608,6 +632,7 @@ export class EnemyEntity {
   }
 
   update(dt, elapsed, playerPos, magicSystem, onAttackPlayer, audio) {
+    this.maybeLoadRiggedModel(playerPos);
     if (this.dead) {
       this.deathTimer -= dt;
       if (this.isFlying) {
@@ -618,6 +643,7 @@ export class EnemyEntity {
         this.mesh.position.y -= dt * 0.35;
       }
       this.mesh.position.copy(this.pos);
+      this.syncRiggedAnimation(['fly', 'flight', 'idle']);
       if (this.deathTimer <= 0) {
         this.mesh.visible = false;
       }
@@ -769,8 +795,12 @@ export class EnemyEntity {
 
     // Hit flash scale punch
     const s = this.flashTimer > 0 ? 1.07 : 1.0;
-    this.mesh.scale.setScalar(s);
+    this.mesh.scale.setScalar(this.baseMeshScale * s);
     this.mesh.position.copy(this.pos);
+    const animationHints = this.state === 'windup'
+      ? (this.type === 'orc' || this.type === 'warlord' ? ['idle', 'walk'] : ['attack', 'bite', 'roar'])
+      : this.state === 'chase' ? ['walk', 'run'] : ['idle', 'walk'];
+    this.syncRiggedAnimation(animationHints);
   }
 }
 
