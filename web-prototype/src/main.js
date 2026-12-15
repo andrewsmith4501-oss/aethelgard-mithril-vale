@@ -1367,12 +1367,9 @@ window.addEventListener('mousemove', e => {
     dx = e.movementX || 0;
     dy = e.movementY || 0;
   } else {
-    // Pointer-lock can be unavailable in embedded browsers and some installed PWAs.
-    // In that case, use relative movement while the cursor is over the game canvas.
-    if (e.target !== canvas) {
-      lastFreeMouseX = lastFreeMouseY = null;
-      return;
-    }
+    // The WebGL canvas has pointer-events:none so the browser reports the
+    // underlying page element as the target. Track viewport-relative movement
+    // across the game view instead of requiring the canvas to be the event target.
     if (lastFreeMouseX === null || lastFreeMouseY === null) {
       lastFreeMouseX = e.clientX;
       lastFreeMouseY = e.clientY;
