@@ -1,5 +1,5 @@
 // Aethelgard Service Worker — Network-First for instant update testing on Google Pixel 10 Pro
-const CACHE_NAME = 'aethelgard-v5.2';
+const CACHE_NAME = 'aethelgard-v5.3';
 const CORE_ASSETS = [
   './',
   './index.html',
