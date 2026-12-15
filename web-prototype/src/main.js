@@ -1621,7 +1621,7 @@ function animate(now) {
     const fireProx = THREE.MathUtils.clamp(1 - campFireDist / 16, 0, 1);
     const lakeEdgeDist = Math.abs(Math.hypot(player.pos.x, player.pos.z - 12) - 24);
     const lakeProx = THREE.MathUtils.clamp(1 - lakeEdgeDist / 18, 0, 1);
-    audio.update(dt, inCombat, fireProx, lakeProx);
+    audio.update(dt, inCombat, fireProx, lakeProx, engine.weather, player.zone === 'dungeon');
     engine.setChromaticPunch(player.camShake);
     renderMinimap();
 
