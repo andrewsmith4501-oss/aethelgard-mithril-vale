@@ -1330,10 +1330,8 @@ let lmbHeld = false;
 
 window.addEventListener('mousedown', e => {
   if (!gameStarted || activeModal) return;
-  if (document.pointerLockElement !== canvas) {
-    safeLockPointer();
-    return;
-  }
+  // Request pointer lock on first click, but keep the click's game action.
+  if (document.pointerLockElement !== canvas) safeLockPointer();
   if (e.button === 0) {
     lmbHeld = true;
     lmbDownTime = performance.now();
@@ -1355,12 +1353,40 @@ window.addEventListener('mouseup', e => {
 
 window.addEventListener('contextmenu', e => e.preventDefault());
 
+let lastFreeMouseX = null;
+let lastFreeMouseY = null;
+window.addEventListener('pointerlockchange', () => {
+  lastFreeMouseX = null;
+  lastFreeMouseY = null;
+});
 window.addEventListener('mousemove', e => {
-  if (document.pointerLockElement !== canvas || activeModal) return;
+  if (!gameStarted || activeModal) return;
+  const locked = document.pointerLockElement === canvas;
+  let dx = 0, dy = 0;
+  if (locked) {
+    dx = e.movementX || 0;
+    dy = e.movementY || 0;
+  } else {
+    // Pointer-lock can be unavailable in embedded browsers and some installed PWAs.
+    // In that case, use relative movement while the cursor is over the game canvas.
+    if (e.target !== canvas) {
+      lastFreeMouseX = lastFreeMouseY = null;
+      return;
+    }
+    if (lastFreeMouseX === null || lastFreeMouseY === null) {
+      lastFreeMouseX = e.clientX;
+      lastFreeMouseY = e.clientY;
+      return;
+    }
+    dx = THREE.MathUtils.clamp(e.clientX - lastFreeMouseX, -120, 120);
+    dy = THREE.MathUtils.clamp(e.clientY - lastFreeMouseY, -120, 120);
+    lastFreeMouseX = e.clientX;
+    lastFreeMouseY = e.clientY;
+  }
   const sens = 0.0021 * mouseSens;
-  player.yaw -= e.movementX * sens;
-  player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sens, -1.38, 1.38);
-  viewmodel.addLookSway(e.movementX, e.movementY);
+  player.yaw -= dx * sens;
+  player.pitch = THREE.MathUtils.clamp(player.pitch - dy * sens, -1.38, 1.38);
+  viewmodel.addLookSway(dx, dy);
 });
 
 // =========================================================================
