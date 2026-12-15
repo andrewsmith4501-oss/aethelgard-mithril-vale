@@ -310,8 +310,10 @@ export function buildTerrain(engine) {
 
         float shallowMix = clamp(1.0 - vDepth * 0.38, 0.0, 1.0);
         vec3 waterCol = mix(uDeepColor, uShallowColor, clamp(0.24 + shallowMix * 0.55 + n1 * 0.22, 0.0, 1.0));
-        vec3 reflectCol = mix(uSkyColor * 0.52, uSkyColor * 1.04, clamp(n1 * 0.5 + 0.4, 0.0, 1.0));
-        waterCol = mix(waterCol, reflectCol, clamp(fresnel * 0.92, 0.06, 0.88));
+        // Keep the stylized sky reflection from bleaching the whole lake to gray
+        // at grazing angles; retain a readable blue glacial-water base.
+        vec3 reflectCol = mix(uSkyColor * 0.24, uSkyColor * 0.58, clamp(n1 * 0.5 + 0.4, 0.0, 1.0));
+        waterCol = mix(waterCol, reflectCol, clamp(fresnel * 0.62, 0.03, 0.56));
 
         // Animated lapping shoreline foam where lake meets shore
         float foamWave = sin(vDepth * 14.0 - uTime * 2.6 + n2 * 4.0) * 0.5 + 0.5;
@@ -323,8 +325,13 @@ export function buildTerrain(engine) {
         float spec = pow(max(dot(N, H), 0.0), 260.0) * 2.5 + pow(max(dot(N, H), 0.0), 42.0) * 0.18;
         waterCol += vec3(1.0, 0.94, 0.80) * spec;
 
-        float edgeAlpha = smoothstep(0.0, 0.22, vDepth) * 0.90 + shoreFoam * 0.22;
-        gl_FragColor = vec4(waterCol, clamp(edgeAlpha, 0.22, 0.93));
+        // The lake mesh is intentionally oversized so the shoreline can follow the
+        // basin. Hide every fragment over dry land instead of leaving a faint,
+        // rectangular water sheet over the surrounding terrain.
+        if (vDepth < 0.06) discard;
+        float waterCoverage = smoothstep(0.06, 0.72, vDepth);
+        float edgeAlpha = waterCoverage * (0.90 + shoreFoam * 0.22);
+        gl_FragColor = vec4(waterCol, clamp(edgeAlpha, 0.0, 0.93));
       }
     `
   });
@@ -343,3 +350,4 @@ export function buildTerrain(engine) {
     },
   };
 }
+

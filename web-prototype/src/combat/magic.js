@@ -12,6 +12,41 @@ export class MagicAndVFXSystem {
     this.firePools = [];
 
     this.particleGeo = new THREE.DodecahedronGeometry(0.11, 0);
+    this.particleMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.particleMesh = new THREE.InstancedMesh(this.particleGeo, this.particleMaterial, 768);
+    this.particleMesh.count = 0;
+    this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.particleMesh.frustumCulled = false;
+    this.scene.add(this.particleMesh);
+    this.particleDummy = new THREE.Object3D();
+    this.particleColor = new THREE.Color();
+  }
+
+  writeParticle(particle, instanceId) {
+    const fade = Math.sqrt(Math.max(0, particle.life / particle.maxLife));
+    this.particleDummy.position.copy(particle.pos);
+    this.particleDummy.scale.setScalar(particle.scale * fade);
+    this.particleDummy.updateMatrix();
+    this.particleMesh.setMatrixAt(instanceId, this.particleDummy.matrix);
+    this.particleColor.copy(particle.color).multiplyScalar(fade);
+    this.particleMesh.setColorAt(instanceId, this.particleColor);
+  }
+
+  disposeObject(root) {
+    root.traverse(object => {
+      if (object.geometry) object.geometry.dispose();
+      if (object.material) {
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) material.dispose();
+      }
+    });
   }
 
   // Jagged 3D Chain Lightning Bolt ("Storm of Manwë")
@@ -34,11 +69,7 @@ export class MagicAndVFXSystem {
     const line = new THREE.Line(geo, mat);
     this.scene.add(line);
 
-    const light = new THREE.PointLight(colorHex, 14, 18, 1.5);
-    light.position.copy(endPos);
-    this.scene.add(light);
-
-    this.lightningBolts.push({ line, light, life: 0.24, maxLife: 0.24 });
+    this.lightningBolts.push({ line, life: 0.24, maxLife: 0.24 });
     this.spawnBurst(endPos, colorHex, 14, 11, 0.35, 0.9);
   }
 
@@ -62,19 +93,29 @@ export class MagicAndVFXSystem {
   }
 
   spawnBurst(pos, colorHex, count = 14, speed = 7, life = 0.55, scale = 1.0) {
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(this.particleGeo, mat.clone());
-      m.position.copy(pos);
-      m.scale.setScalar((0.45 + Math.random() * 0.9) * scale);
       const dir = new THREE.Vector3(
         (Math.random() - 0.5) * 2,
         (Math.random() - 0.2) * 1.8,
         (Math.random() - 0.5) * 2
       ).normalize().multiplyScalar(speed * (0.4 + Math.random() * 0.85));
-      this.scene.add(m);
-      this.particles.push({ mesh: m, vel: dir, life, maxLife: life, gravity: 9.5 });
+      if (this.particles.length >= this.particleMesh.instanceMatrix.count) break;
+      const particle = {
+        pos: pos.clone(),
+        color: new THREE.Color(colorHex),
+        scale: (0.45 + Math.random() * 0.9) * scale,
+        vel: dir,
+        life,
+        maxLife: life,
+        gravity: 9.5,
+      };
+      const id = this.particles.length;
+      this.particles.push(particle);
+      this.writeParticle(particle, id);
     }
+    this.particleMesh.count = this.particles.length;
+    this.particleMesh.instanceMatrix.needsUpdate = true;
+    if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
   }
 
   spawnSpellProjectile(spellIndex, origin, direction, powerMult = 1.0, owner = 'player') {
@@ -109,9 +150,6 @@ export class MagicAndVFXSystem {
       );
       grp.add(glow);
 
-      const light = new THREE.PointLight(sp.color, sp.id === 'fire' ? 12 : 7, 15, 1.6);
-      grp.add(light);
-
       grp.lookAt(origin.clone().add(dir));
       this.scene.add(grp);
 
@@ -144,8 +182,6 @@ export class MagicAndVFXSystem {
       new THREE.MeshBasicMaterial({ color: 0xff7722, transparent: true, opacity: 0.42 })
     );
     grp.add(halo);
-    const light = new THREE.PointLight(0xff5514, 24, 34, 1.3);
-    grp.add(light);
     this.scene.add(grp);
 
     this.projectiles.push({
@@ -168,8 +204,18 @@ export class MagicAndVFXSystem {
       new THREE.MeshBasicMaterial({ color: colorHex })
     );
     grp.add(core);
-    const light = new THREE.PointLight(colorHex, 8, 12, 1.7);
-    grp.add(light);
+    const glow = new THREE.Mesh(
+      new THREE.SphereGeometry(0.42, 8, 8),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      })
+    );
+    grp.add(glow);
     this.scene.add(grp);
 
     this.projectiles.push({
@@ -218,20 +264,7 @@ export class MagicAndVFXSystem {
 
       if (p.trailAcc > 0.032) {
         p.trailAcc = 0;
-        const tMesh = new THREE.Mesh(
-          this.particleGeo,
-          new THREE.MeshBasicMaterial({ color: p.spell.color, transparent: true, opacity: 0.78 })
-        );
-        tMesh.position.copy(p.mesh.position);
-        tMesh.scale.setScalar(0.65);
-        this.scene.add(tMesh);
-        this.particles.push({
-          mesh: tMesh,
-          vel: new THREE.Vector3((Math.random() - 0.5) * 1.4, Math.random() * 1.2, (Math.random() - 0.5) * 1.4),
-          life: 0.25,
-          maxLife: 0.25,
-          gravity: 1.5,
-        });
+        this.spawnBurst(p.mesh.position, p.spell.color, 1, 1.2, 0.28, 0.55);
       }
 
       let impacted = false;
@@ -283,6 +316,7 @@ export class MagicAndVFXSystem {
 
       if (impacted || p.life <= 0) {
         this.scene.remove(p.mesh);
+        this.disposeObject(p.mesh);
         this.projectiles.splice(i, 1);
       }
     }
@@ -300,19 +334,29 @@ export class MagicAndVFXSystem {
       }
     }
 
-    // Update debris / ember / spark particles
+    // Update all spell particles in one instanced draw call. This avoids
+    // creating hundreds of meshes and unique materials during a spell burst.
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life -= dt;
       pt.vel.y -= pt.gravity * dt;
-      pt.mesh.position.addScaledVector(pt.vel, dt);
-      const ratio = Math.max(0, pt.life / pt.maxLife);
-      pt.mesh.material.opacity = ratio;
-      pt.mesh.scale.multiplyScalar(0.975);
+      pt.pos.addScaledVector(pt.vel, dt);
+      pt.scale *= 0.975;
       if (pt.life <= 0) {
-        this.scene.remove(pt.mesh);
-        this.particles.splice(i, 1);
+        const lastIndex = this.particles.length - 1;
+        if (i !== lastIndex) {
+          this.particles[i] = this.particles[lastIndex];
+          this.writeParticle(this.particles[i], i);
+        }
+        this.particles.pop();
+      } else {
+        this.writeParticle(pt, i);
       }
+    }
+    this.particleMesh.count = this.particles.length;
+    if (this.particles.length) {
+      this.particleMesh.instanceMatrix.needsUpdate = true;
+      if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
     }
 
     // Update Chain Lightning arcs
@@ -321,11 +365,10 @@ export class MagicAndVFXSystem {
       b.life -= dt;
       const ratio = Math.max(0, b.life / b.maxLife);
       b.line.material.opacity = ratio;
-      b.light.intensity = 14 * ratio;
       if (b.life <= 0) {
         this.scene.remove(b.line);
-        this.scene.remove(b.light);
         b.line.geometry.dispose();
+        b.line.material.dispose();
         this.lightningBolts.splice(i, 1);
       }
     }
@@ -345,8 +388,10 @@ export class MagicAndVFXSystem {
       }
       if (fp.life <= 0) {
         this.scene.remove(fp.mesh);
+        this.disposeObject(fp.mesh);
         this.firePools.splice(i, 1);
       }
     }
   }
 }
+

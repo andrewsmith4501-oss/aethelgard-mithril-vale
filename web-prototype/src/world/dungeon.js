@@ -12,6 +12,7 @@ export function buildKhazadVaelDungeon(engine) {
   scene.add(dungeonGroup);
 
   const colliders = [];
+  const surfaceColliders = [];
   const animatedLights = [];
   const fireMats = [];
 
@@ -110,6 +111,18 @@ export function buildKhazadVaelDungeon(engine) {
   const gy = getTerrainHeight(SURFACE_GATE_POS.x, SURFACE_GATE_POS.z);
   surfaceGateGroup.position.set(SURFACE_GATE_POS.x, gy, SURFACE_GATE_POS.z);
   surfaceGateGroup.rotation.y = -0.68;
+
+  // Keep the player just outside the stone jambs so the first-person camera
+  // cannot slide into the portal geometry while approaching the entrance.
+  for (const side of [-1, 1]) {
+    const localX = side * 2.9;
+    const angle = surfaceGateGroup.rotation.y;
+    surfaceColliders.push({
+      x: SURFACE_GATE_POS.x + Math.cos(angle) * localX,
+      z: SURFACE_GATE_POS.z - Math.sin(angle) * localX,
+      r: 1.3,
+    });
+  }
 
   // Massive trapezoidal Dwarven stone mountain archway
   for (const side of [-1, 1]) {
@@ -249,6 +262,7 @@ export function buildKhazadVaelDungeon(engine) {
     dungeonGroup,
     surfaceGateGroup,
     colliders,
+    surfaceColliders,
     heartGrp,
     heartCrystal,
     spawnPos: new THREE.Vector3(0, DUNGEON_Y + 1.72, 22),
@@ -282,3 +296,4 @@ export function buildKhazadVaelDungeon(engine) {
     },
   };
 }
+

@@ -47,6 +47,7 @@ const gltfManager = new GLTFModelManager();
 const terrain = buildTerrain(engine);
 const structures = buildWorldStructures(engine);
 const dungeon = buildKhazadVaelDungeon(engine);
+structures.colliders.push(...dungeon.surfaceColliders);
 const viewmodel = new FirstPersonViewmodel(engine);
 const magic = new MagicAndVFXSystem(engine.scene);
 const enemies = spawnValeEnemies(engine, gltfManager, DUNGEON_Y);
@@ -1690,3 +1691,4 @@ function animate(now) {
 }
 
 requestAnimationFrame(animate);
+
