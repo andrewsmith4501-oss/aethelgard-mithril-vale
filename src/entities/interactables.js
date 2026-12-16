@@ -78,18 +78,18 @@ export function buildInteractables(engine, beaconState, gltfManager = null, dung
     // becoming a blank hooded mannequin when the optional character asset is
     // unavailable. The ranger GLB replaces these meshes when it loads.
     for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), eyeMat);
-      eye.position.set(side * 0.052, 1.665, 0.192);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), eyeMat);
+      eye.position.set(side * 0.052, 1.665, 0.235);
       eye.userData.keepWhenGLTF = true;
       npc.add(eye);
-      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.014, 0.018), browMat);
-      brow.position.set(side * 0.052, 1.697, 0.19);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.018, 0.022), browMat);
+      brow.position.set(side * 0.052, 1.705, 0.23);
       brow.rotation.z = side * -0.08;
       brow.userData.keepWhenGLTF = true;
       npc.add(brow);
     }
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), skinMat);
-    nose.position.set(0, 1.625, 0.205);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), skinMat);
+    nose.position.set(0, 1.625, 0.255);
     nose.scale.set(0.72, 1, 0.8);
     nose.userData.keepWhenGLTF = true;
     npc.add(nose);
