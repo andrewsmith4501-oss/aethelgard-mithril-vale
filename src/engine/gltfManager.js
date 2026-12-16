@@ -98,6 +98,22 @@ export class GLTFModelManager {
     inst.root.position.y = yOffset;
     targetGroup.add(inst.root);
     targetGroup.userData.gltfInstance = inst;
+    const faceOverlay = targetGroup.children.find(c => c.userData.faceOverlay);
+    if (faceOverlay) {
+      let head = null;
+      inst.root.traverse(obj => {
+        if (!head && obj.name.toLowerCase() === 'head') head = obj;
+      });
+      if (head) {
+        targetGroup.updateMatrixWorld(true);
+        const headPosition = head.getWorldPosition(new THREE.Vector3());
+        const headRotation = head.getWorldQuaternion(new THREE.Quaternion());
+        const faceOffset = new THREE.Vector3(0, 0, 0.1).applyQuaternion(headRotation);
+        faceOverlay.position.copy(targetGroup.worldToLocal(headPosition.add(faceOffset)));
+        const parentRotation = targetGroup.getWorldQuaternion(new THREE.Quaternion());
+        faceOverlay.quaternion.copy(parentRotation.invert().multiply(headRotation));
+      }
+    }
     return inst;
   }
 
