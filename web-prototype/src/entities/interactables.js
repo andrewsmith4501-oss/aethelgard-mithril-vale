@@ -77,22 +77,24 @@ export function buildInteractables(engine, beaconState, gltfManager = null, dung
     // Small, readable facial landmarks keep the procedural fallback from
     // becoming a blank hooded mannequin when the optional character asset is
     // unavailable. The ranger GLB replaces these meshes when it loads.
+    const faceOverlay = new THREE.Group();
+    faceOverlay.userData.keepWhenGLTF = true;
+    faceOverlay.userData.faceOverlay = true;
+    faceOverlay.position.set(0, 1.64, 0.18);
     for (const side of [-1, 1]) {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), eyeMat);
-      eye.position.set(side * 0.052, 1.665, 0.235);
-      eye.userData.keepWhenGLTF = true;
-      npc.add(eye);
+      eye.position.set(side * 0.052, 0.025, 0.05);
+      faceOverlay.add(eye);
       const brow = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.018, 0.022), browMat);
-      brow.position.set(side * 0.052, 1.705, 0.23);
+      brow.position.set(side * 0.052, 0.065, 0.045);
       brow.rotation.z = side * -0.08;
-      brow.userData.keepWhenGLTF = true;
-      npc.add(brow);
+      faceOverlay.add(brow);
     }
     const nose = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), skinMat);
-    nose.position.set(0, 1.625, 0.255);
+    nose.position.set(0, -0.015, 0.07);
     nose.scale.set(0.72, 1, 0.8);
-    nose.userData.keepWhenGLTF = true;
-    npc.add(nose);
+    faceOverlay.add(nose);
+    npc.add(faceOverlay);
 
     const beard = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.24, 8), beardMat);
     beard.position.set(0, 1.50, 0.09);
