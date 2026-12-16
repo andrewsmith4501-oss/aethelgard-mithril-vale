@@ -80,15 +80,18 @@ export function buildInteractables(engine, beaconState, gltfManager = null, dung
     for (const side of [-1, 1]) {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), eyeMat);
       eye.position.set(side * 0.052, 1.665, 0.192);
+      eye.userData.keepWhenGLTF = true;
       npc.add(eye);
       const brow = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.014, 0.018), browMat);
       brow.position.set(side * 0.052, 1.697, 0.19);
       brow.rotation.z = side * -0.08;
+      brow.userData.keepWhenGLTF = true;
       npc.add(brow);
     }
     const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), skinMat);
     nose.position.set(0, 1.625, 0.205);
     nose.scale.set(0.72, 1, 0.8);
+    nose.userData.keepWhenGLTF = true;
     npc.add(nose);
 
     const beard = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.24, 8), beardMat);
