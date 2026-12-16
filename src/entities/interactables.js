@@ -21,6 +21,8 @@ export function buildInteractables(engine, beaconState, gltfManager = null, dung
     const ironMat = new THREE.MeshStandardMaterial({ map: textures.mithril.map, color: 0x444a52, metalness: 0.8, roughness: 0.42 });
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99f7e, roughness: 0.78 });
     const beardMat = new THREE.MeshStandardMaterial({ color: 0x8f949a, roughness: 0.92 });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x251f1b, roughness: 0.48 });
+    const browMat = new THREE.MeshStandardMaterial({ color: 0x777c82, roughness: 0.9 });
 
     // Boots & Legs
     for (const side of [-1, 1]) {
@@ -71,6 +73,23 @@ export function buildInteractables(engine, beaconState, gltfManager = null, dung
     head.position.set(0, 1.64, 0.02);
     head.scale.set(0.92, 1.06, 0.96);
     npc.add(head);
+
+    // Small, readable facial landmarks keep the procedural fallback from
+    // becoming a blank hooded mannequin when the optional character asset is
+    // unavailable. The ranger GLB replaces these meshes when it loads.
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), eyeMat);
+      eye.position.set(side * 0.052, 1.665, 0.192);
+      npc.add(eye);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.014, 0.018), browMat);
+      brow.position.set(side * 0.052, 1.697, 0.19);
+      brow.rotation.z = side * -0.08;
+      npc.add(brow);
+    }
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), skinMat);
+    nose.position.set(0, 1.625, 0.205);
+    nose.scale.set(0.72, 1, 0.8);
+    npc.add(nose);
 
     const beard = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.24, 8), beardMat);
     beard.position.set(0, 1.50, 0.09);
@@ -367,3 +386,4 @@ export function buildInteractables(engine, beaconState, gltfManager = null, dung
     },
   };
 }
+
