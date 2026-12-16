@@ -590,7 +590,7 @@ export class EnemyEntity {
     this.gltfManager.attachOptionalGLTF(this.mesh, this.type, this.riggedModel.file, this.riggedModel.scale)
       .then(inst => {
         if (!inst) return;
-        if (this.type === 'drake') inst.play(['idle']);
+        if (this.type === 'drake') inst.play(['fly', 'flight']);
         if (this.dead) inst.play(['die', 'death'], true);
       });
   }
@@ -681,8 +681,17 @@ export class EnemyEntity {
       const heading = this.pos.clone().sub(prevPos);
       if (heading.lengthSq() > 0.0001) {
         this.mesh.lookAt(this.pos.clone().add(heading));
+        const turnRate = this.provoked ? 0.34 : 0.18;
+        const bank = THREE.MathUtils.clamp(-Math.cos(this.orbitAngle) * turnRate * 0.8, -0.42, 0.42);
+        const climb = THREE.MathUtils.clamp((targetY - prevPos.y) * 0.018, -0.18, 0.18);
+        this.mesh.rotateZ(bank);
+        this.mesh.rotateX(climb);
       }
       this.mesh.position.copy(this.pos);
+
+      // The imported wyrm's Fly clip animates its wings, spine, neck, jaw,
+      // tail, and legs. The placeholder wings are hidden once the GLB loads.
+      this.syncRiggedAnimation(['fly', 'flight']);
 
       // Wing flap animation
       const flap = Math.sin(elapsed * 4.6) * 0.58;
@@ -838,3 +847,4 @@ export function spawnValeEnemies(engine, gltfManager = null, dungeonY = -180) {
   list.push(dw1, dw2);
   return list;
 }
+
