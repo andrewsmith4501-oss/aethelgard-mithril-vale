@@ -92,7 +92,9 @@ export class GLTFModelManager {
     const inst = this.spawnRiggedInstance(gltf, scale);
     if (!inst) return null;
     // Hide procedural placeholder children and mount the skeletal glTF mesh cleanly
-    targetGroup.children.forEach(c => { if (!c.isLight) c.visible = false; });
+    targetGroup.children.forEach(c => {
+      if (!c.isLight && !c.userData.keepWhenGLTF) c.visible = false;
+    });
     inst.root.position.y = yOffset;
     targetGroup.add(inst.root);
     targetGroup.userData.gltfInstance = inst;
@@ -103,3 +105,4 @@ export class GLTFModelManager {
     for (const m of this.mixers) m.update(dt);
   }
 }
+
